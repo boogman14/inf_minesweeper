@@ -97,7 +97,7 @@ class GradientBoosted:
         self.params.update(params)
         self.model: Any = None      # an lgb.LGBMClassifier once fitted
 
-    def fit(self, windows, y, val=None) -> "GradientBoosted":
+    def fit(self, windows, y, val=None, sample_weight=None) -> "GradientBoosted":
         import lightgbm as lgb
         model = lgb.LGBMClassifier(**self.params)
         kw: dict[str, Any] = {}
@@ -105,7 +105,7 @@ class GradientBoosted:
             kw["eval_X"] = tree_features(val[0], self.k)
             kw["eval_y"] = val[1]
             kw["callbacks"] = [lgb.early_stopping(self.patience, verbose=False)]
-        model.fit(tree_features(windows, self.k), y, **kw)
+        model.fit(tree_features(windows, self.k), y, sample_weight=sample_weight, **kw)
         self.model = model
         return self
 

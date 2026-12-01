@@ -47,7 +47,7 @@ that a bad guess costs more than the points it forfeits.
 | `metrics.py` | Log-loss, Brier, excess loss over the oracle, calibration, guess quality | Done |
 | `plotting.py` | Shared figure style and colors for notebooks and the report | Done |
 | `notebooks/01_exploration.ipynb` | Dataset exploration; saves figures to `results/figures/` | Done |
-| `notebooks/02_modeling.ipynb` | Prediction baselines and models, DAgger experiment; saves tables to `results/` | In progress |
+| `notebooks/02_modeling.ipynb` | Prediction baselines and models, DAgger experiment; saves tables to `results/` | Done |
 | `scripts/findings.py` | Recomputes every number in "Findings so far" | Done |
 | `scripts/screenshot_density.py` | Computes and prints the density estimate | Done |
 
@@ -228,8 +228,8 @@ elsewhere; the position as a whole cannot move without a guess.
 Probabilities quoted on the wiki, such as two-thirds survival in a finned
 box, assume a board with a fixed total number of mines. On an infinite board
 with independent mines there is no total, so layouts with more mines are less
-likely by a factor of $\frac{p}{1 - p}$ each, and the same pattern can have 
-different odds.
+likely by a factor of p/(1 - p) each, and the same pattern can have different
+odds.
 
 ## Missing data
 
@@ -277,7 +277,7 @@ one of these shifts, not just its accuracy against labels.
 
 1,000 games on unseen seeds (200,000 to 200,999) at density
 0.21, with the guesser making every forced guess (`--epsilon 0`):
- 
+
 | Guesser | Cleared | Locked | Mines hit | Score | Mine chance of its guesses | Regret |
 | --- | --- | --- | --- | --- | --- | --- |
 | Random | 23.1 | 0.6 | 4.34 | 304 | 0.429 | 0.281 |
@@ -285,16 +285,16 @@ one of these shifts, not just its accuracy against labels.
 | CNN, 9×9 window | 24.0 | 0.4 | 3.23 | 318 | 0.246 | 0.069 |
 | CNN, 9×9 window, symmetrized | 24.0 | 0.4 | 3.22 | 318 | 0.240 | 0.060 |
 | Oracle | 24.3 | 0.3 | 2.85 | 323 | 0.223 | 0 |
- 
+
 "Mine chance" is the oracle probability of the cells the guesser picked, and
 regret is how much higher that is than the safest cell available.
- 
+
 On the same seeds, LightGBM's score of 316 captures 63% of the oracle's lead
-over random guessing $\frac{316-304}{323-304}$, and the 9×9 CNN's 318
+over random guessing ((316 - 304) / (323 - 304)), and the 9×9 CNN's 318
 captures 74%. These shares have a wide margin of error: on seeds 300,000 and
 up (DAgger section below) the same two models capture 76% and 82%, and each
-gain over random carries an interval of about $\pm$ 4.5 points.
- 
+gain over random carries an interval of about ±4.5 points.
+
 The policy shift is real, and affects both kinds of model. In their own games,
 LightGBM's regret is 0.114 against 0.067 on the fixed test set, and the 9×9
 CNN's (symmetrized) is 0.060 against 0.034. Missed safe cells
@@ -349,7 +349,7 @@ the "Model results" run), so this difference is not conclusive.
 
 The real test is self-play. All eight guessers played the same 1,000 new games
 (seeds 300,000 to 300,999), with every forced guess made by the guesser:
- 
+
 | Guesser | Score | Gain over random (95% CI) | Share of oracle's lead | Locked | Mine chance of its guesses | Regret | Safest cell unchanged |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Random | 303.1 | | 0% | 0.62 | 0.428 | 0.278 | 62% |
@@ -360,21 +360,21 @@ The real test is self-play. All eight guessers played the same 1,000 new games
 | CNN 9×9, DAgger | 320.2 | 17.0 ± 4.7 | 90% | 0.34 | 0.238 | 0.055 | 47% |
 | CNN 9×9, control | 320.2 | 17.1 ± 4.8 | 91% | 0.35 | 0.239 | 0.058 | 48% |
 | Oracle | 322.0 | 18.9 ± 4.4 | 100% | 0.29 | 0.224 | 0 | 13% |
- 
+
 "Gain over random" is the mean per-game score difference from random guessing
 on the same seeds, with a 95% interval. "Safest cell unchanged" is the share
 of forced guesses whose safest cell is the same cell as at the previous guess.
- 
+
 The models without retraining reproduce the earlier self-play run on seeds
 200,000 and up almost exactly (regret 0.114 and 0.060 there), so the policy
 shift is not a quirk of one set of games.
- 
+
 **One round of DAgger did not remove the shift.** Regret in the model's own
 games fell by only 0.003 for both models, no more than the control's change.
 Scores moved by a point or two, well inside the ±4 to 5 point intervals, and
 the share of passed-over safe cells (safest cell unchanged) stayed the same:
 56 to 57% for LightGBM, 47 to 48% for the CNN. Two observations explain why:
- 
+
 - The model's guesses are not worse in its own games. Their mine chance there
   (0.267 for LightGBM, 0.240 for the CNN) is no higher than on the fixed test
   set (0.284 and 0.250). What grows is the gap to the best cell available,
@@ -386,19 +386,20 @@ the share of passed-over safe cells (safest cell unchanged) stayed the same:
   model's ordinary ranking errors, which more examples of the same kind do not
   remove: LightGBM barely improved with any extra data, and the CNN improved
   equally with the model's own games and the oracle's.
+
 **Several rounds close the gap only slightly.** Full DAgger repeats the loop:
 each round, the current model plays 1,000 games on fresh seeds, those games
 are added to everything collected so far, and the model is retrained. Over
 three rounds with LightGBM 5×5, each model scored on the fixed test set and in
 1,000 self-play games on the same evaluation seeds (300,000 to 300,999):
- 
+
 | Round | Extra self-play games in training | Test-set regret | Self-play regret | Gap | Mine chance of its guesses | Score |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 (original) | 0 | 0.067 | 0.113 | 0.046 | 0.267 | 317.5 |
 | 1 | 1,000 | 0.066 | 0.111 | 0.044 | 0.266 | 315.0 |
 | 2 | 2,000 | 0.065 | 0.108 | 0.043 | 0.266 | 317.7 |
 | 3 | 3,000 | 0.064 | 0.107 | 0.043 | 0.265 | 316.5 |
- 
+
 Self-play regret falls steadily, by 0.006 over three rounds, but test-set
 regret falls by half as much at the same time, so part of the gain is simply
 more training data. The gap between the two shrinks from 0.046 to 0.043,
@@ -406,7 +407,27 @@ about 7%, and stops shrinking after round 2. Scores move within noise. This
 fits the explanation above: most of the gap is repeated ranking errors, which
 extra self-play data barely reduces. (The multi-round run has no control, so
 it cannot separate the self-play data's contribution from the data's size.)
- 
+
+**Weighting the missed positions does not help either.** If the gap comes
+from repeated ranking errors, training could focus on them. All available
+training games were pooled (the original fit games plus the three `played/`
+sets, never the evaluation games), and every position where the original
+LightGBM 5×5 picked a cell worse than the safest by more than 0.1 got extra
+weight: 32% of the rows. Weight 1 is the control, the same data unweighted.
+
+| Weight on missed positions | Share of training weight on them | Test-set regret | Self-play regret | Gap | Score |
+| --- | --- | --- | --- | --- | --- |
+| 1 (control) | 32% | 0.065 | 0.112 | 0.047 | 314.6 |
+| 3 | 59% | 0.066 | 0.112 | 0.046 | 315.5 |
+| 10 | 83% | 0.067 | 0.115 | 0.047 | 315.0 |
+
+Weight 3 changes nothing, and weight 10 makes the model slightly worse on
+both the test set and in self-play: focusing on the hard positions costs
+accuracy elsewhere without fixing them. So the model does not miss these
+positions for lack of emphasis. Most likely it cannot rank them correctly from
+what it sees: the information is outside its 5×5 window, or in combinations
+of cells that trees on one-hot inputs do not capture.
+
 So the way to play better in self-play is a model that ranks cells better in
 general, which is where the CNN's larger window helps, rather than training on
 the model's own positions. The CNN passes over the safest cell less often
