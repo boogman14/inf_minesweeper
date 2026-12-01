@@ -161,7 +161,7 @@ class ConvNeuralNet:
         return 2 * self.layers + 1
 
     # ---------------------------------------------------------------- fitting
-    def fit(self, windows, y, val=None) -> "ConvNeuralNet":
+    def fit(self, windows, y, val=None, sample_weight=None) -> "ConvNeuralNet":
         import torch
         import torch.nn.functional as F
 
@@ -173,6 +173,10 @@ class ConvNeuralNet:
 
         Xt = self._windows_tensor(windows)
         yt = torch.as_tensor(np.asarray(y), dtype=torch.float32, device=self.device)
+        wt = None
+        if sample_weight is not None:   # validation stays unweighted
+            wt = torch.as_tensor(np.asarray(sample_weight), dtype=torch.float32,
+                                 device=self.device)
         gen = torch.Generator(device="cpu").manual_seed(self.seed)
 
         best, best_state, waited = np.inf, None, 0
@@ -187,7 +191,11 @@ class ConvNeuralNet:
                 if self.augment:
                     xb = _random_symmetry(xb, gen)
                 logits = self.net(_one_hot(xb)).flatten()
-                loss = F.binary_cross_entropy_with_logits(logits, yt[idx])
+                if wt is None:
+                    loss = F.binary_cross_entropy_with_logits(logits, yt[idx])
+                else:
+                    per_row = F.binary_cross_entropy_with_logits(logits, yt[idx], reduction="none")
+                    loss = (per_row * wt[idx]).sum() / wt[idx].sum()
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()

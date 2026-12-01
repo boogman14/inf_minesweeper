@@ -412,26 +412,40 @@ it cannot separate the self-play data's contribution from the data's size.)
 from repeated ranking errors, training could focus on them. All available
 training games were pooled (the original fit games plus the three `played/`
 sets, never the evaluation games), and every position where the original
-LightGBM 5×5 picked a cell worse than the safest by more than 0.1 got extra
-weight: 32% of the rows. Weight 1 is the control, the same data unweighted.
+model picked a cell worse than the safest by more than 0.1 got extra weight.
+Weight 1 is the control, the same data unweighted. Each model's missed
+positions are its own: 32% of the rows for LightGBM 5×5, fewer for the CNN
+9×9, which ranks better.
 
-| Weight on missed positions | Share of training weight on them | Test-set regret | Self-play regret | Gap | Score |
+| Model | Weight on missed positions | Test-set regret | Self-play regret | Gap | Score |
 | --- | --- | --- | --- | --- | --- |
-| 1 (control) | 32% | 0.065 | 0.112 | 0.047 | 314.6 |
-| 3 | 59% | 0.066 | 0.112 | 0.046 | 315.5 |
-| 10 | 83% | 0.067 | 0.115 | 0.047 | 315.0 |
+| LightGBM 5×5 | 1 (control) | 0.065 | 0.112 | 0.047 | 314.6 |
+| LightGBM 5×5 | 3 | 0.066 | 0.112 | 0.046 | 315.5 |
+| LightGBM 5×5 | 10 | 0.067 | 0.115 | 0.047 | 315.0 |
+| CNN 9×9, symmetrized | 1 (control) | 0.035 | 0.056 | 0.021 | 320.5 |
+| CNN 9×9, symmetrized | 3 | 0.035 | 0.056 | 0.021 | 318.8 |
+| CNN 9×9, symmetrized | 10 | 0.035 | 0.058 | 0.023 | 321.0 |
 
-Weight 3 changes nothing, and weight 10 makes the model slightly worse on
-both the test set and in self-play: focusing on the hard positions costs
-accuracy elsewhere without fixing them. So the model does not miss these
-positions for lack of emphasis. Most likely it cannot rank them correctly from
-what it sees: the information is outside its 5×5 window, or in combinations
-of cells that trees on one-hot inputs do not capture.
+For LightGBM, weight 3 changes nothing and weight 10 makes the model slightly
+worse on both the test set and in self-play: focusing on the hard positions
+costs accuracy elsewhere without fixing them. For the CNN, test-set regret
+does not move at all, self-play regret moves by 0.002, and the scores spread
+over about 2 points, well inside the ±4.7-point interval and within the
+CNN's run-to-run noise.
 
-So the way to play better in self-play is a model that ranks cells better in
-general, which is where the CNN's larger window helps, rather than training on
-the model's own positions. The CNN passes over the safest cell less often
-than LightGBM (47% against 57% of positions) and has half its regret.
+So neither model misses these positions for lack of emphasis in training.
+Most likely it cannot rank them correctly from what it sees. For LightGBM
+that could be its 5×5 window or the limits of trees on one-hot cells. The CNN
+sees a 9×9 window and can combine cells, so its remaining misses most likely
+depend on cells outside its window, which no reweighting can supply.
+
+The self-play gap scales with the model's ordinary error: self-play regret
+is about 1.6 to 1.7 times test-set regret for both models (0.112 against
+0.065 for LightGBM, 0.056 against 0.035 for the CNN). So the way to play
+better in self-play is a model that ranks cells better in general, which is
+where the CNN's larger window helps, rather than training on the model's own
+positions or reweighting them. The CNN passes over the safest cell less
+often than LightGBM (47% against 57% of positions) and has half its regret.
 
 ### Density shift
 
