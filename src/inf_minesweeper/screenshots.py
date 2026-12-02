@@ -2,11 +2,11 @@
 
 Sector boundaries are the long pink lines. Each sector between them is cut
 into 8x8 cells, and each cell is classified from the pixels near its centre:
-a flag is about half white with pink in it, a revealed cell is plain light
-gray. Sectors with any other kind of cell (unfinished, dark, covered by an
-icon) are skipped, and a sector seen in more than one screenshot is counted
-once. In a cleared sector every flag is a mine, so the flags give its exact
-mine layout.
+a flag is about half white with pink in it, a revealed cell is plain gray. 
+(light gray in the light theme, slate gray in the dark one) Sectors with any 
+other kind of cell (unfinished, dark, covered by an icon) are skipped, and a 
+sector seen in more than one screenshot is counted once.  In a cleared sector 
+every flag is a mine, so the flags give its exact mine layout.
 
 Needs Pillow.
 """
@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 SECTOR = 8
+SLATE = np.array([138, 146, 162])   # revealed cells in the dark theme
 
 
 def _peaks(profile: np.ndarray, threshold: float = 0.45) -> list[float]:
@@ -30,15 +31,17 @@ def _peaks(profile: np.ndarray, threshold: float = 0.45) -> list[float]:
     return [sum(r) / len(r) for r in runs]
 
 
-def _cell_stats(patch: np.ndarray) -> tuple[float, float, float]:
-    """(share of white pixels, share of pink pixels, mean brightness)."""
+def _cell_stats(patch: np.ndarray) -> tuple[float, float, float, float]:
+    """(share of white pixels, share of pink pixels, mean brightness,
+    share of slate-gray pixels)."""
     px = patch.reshape(-1, 3)
     white = (px.min(1) > 235).mean()
     pink = ((px[:, 0] > 200) & (px[:, 0] - px[:, 1] > 50)).mean()
-    return white, pink, px.mean()
+    slate = (np.abs(px - SLATE).max(1) < 20).mean()
+    return white, pink, px.mean(), slate
 
 
-def sector_grids(path: str) -> list[list[list[tuple[float, float, float]]]]:
+def sector_grids(path: str) -> list[list[list[tuple[float, float, float, float]]]]:
     """Per-cell pixel statistics for every whole sector in one screenshot."""
     im = np.asarray(Image.open(path).convert("RGB")).astype(int)
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
@@ -68,11 +71,11 @@ def cleared_patterns(paths: list[str]) -> list[tuple[int, ...]]:
         for grid in sector_grids(path):
             pattern, ok = [], True
             for row in grid:
-                for white, pink, lum in row:
+                for white, pink, lum, slate in row:
                     if 0.25 <= white <= 0.75 and pink > 0.1:
                         pattern.append(1)        # flag = mine
-                    elif white < 0.05 and pink < 0.03 and 165 <= lum <= 220:
-                        pattern.append(0)        # revealed
+                    elif white < 0.05 and pink < 0.03 and (165 <= lum <= 220 or slate > 0.5):
+                        pattern.append(0)        # revealed (light or dark theme)
                     else:
                         ok = False
             if ok:

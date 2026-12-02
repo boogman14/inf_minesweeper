@@ -39,7 +39,7 @@ that a bad guess costs more than the points it forfeits.
 | `board.py` | Infinite board, endless and hardcore rules, sectors, scoring, terminal game | Done |
 | `solver.py` | Deterministic solver that plays every simple certain move; full-game autoplay | Done |
 | `oracle.py` | Exact mine probability for every frontier cell | Done |
-| `screenshots.py` | Reads cleared sectors from app screenshots | Done |
+| `screenshots.py` | Reads cleared sectors from app screenshots (light or dark theme, sector lines on) | Done |
 | `simulate.py` | Plays games and logs forced-guess positions as data | Done |
 | `loader.py` | Loads the dataset, splits by game, crops windows | Done |
 | `features.py` | Handcrafted features, one-hot windows, CNN channels, rotations and reflections | Done |
@@ -48,6 +48,7 @@ that a bad guess costs more than the points it forfeits.
 | `plotting.py` | Shared figure style and colors for notebooks and the report | Done |
 | `notebooks/01_exploration.ipynb` | Dataset exploration; saves figures to `results/figures/` | Done |
 | `notebooks/02_modeling.ipynb` | Prediction baselines and models, DAgger experiment; saves tables to `results/` | Done |
+| `notebooks/03_figures.ipynb` | Relevant figures for the final project report | Done |
 | `scripts/findings.py` | Recomputes every number in "Findings so far" | Done |
 | `scripts/screenshot_density.py` | Computes and prints the density estimate | Done |
 
@@ -258,9 +259,9 @@ is used beyond that setting:
 | Shift | Why it happens | How it is measured or handled |
 | --- | --- | --- |
 | Guessing policy | Training positions come from games guided mostly by the oracle; a model playing on its own reaches positions shaped by its own mistakes. | Play whole games with the model making the guesses (`--policy`) and score those games and the positions they reach; then retrain with those positions (DAgger, below). |
-| Mine density | The app's density is 0.21 with an uncertainty of about ±0.01. | Test sets simulated at 0.20 and 0.22 on unseen seeds. |
+| Mine density | The app's density is measured at 0.209, with a 95% interval of 0.201 to 0.217. | Test sets simulated at 0.20 and 0.22 on unseen seeds, just outside that interval. |
 | Simulator vs. app | The simulator simplifies the app (no reopening of locked sectors; its own start). | Density and independent mine placement are checked against app screenshots. |
-| Game stage | Early positions differ from late ones. | Planned: results broken down by guess number within a game. |
+| Game stage | Early positions differ from late ones. | Test results broken down by guess number within a game. |
 
 In the terms of Dive into Deep Learning (reference 7), the policy shift is
 mainly covariate shift: the windows a model sees change, while the game's
@@ -414,7 +415,7 @@ training games were pooled (the original fit games plus the three `played/`
 sets, never the evaluation games), and every position where the original
 model picked a cell worse than the safest by more than 0.1 got extra weight.
 Weight 1 is the control, the same data unweighted. Each model's missed
-positions are its own: 32% of the rows for LightGBM 5×5, fewer for the CNN
+positions are its own: 32% of the rows for LightGBM 5×5, 14% for the CNN
 9×9, which ranks better.
 
 | Model | Weight on missed positions | Test-set regret | Self-play regret | Gap | Score |
@@ -479,30 +480,57 @@ simulated at densities 0.20 and 0.22 on unseen seeds (CNN rows symmetrized):
 | 9×9 | 0.21 (test set) | 0.029 | 69% | 0.023 | 0.251 | 0.217 |
 | 9×9 | 0.22 | 0.027 | 71% | 0.016 | 0.237 | 0.202 |
 
-The models hold up across the density uncertainty: excess changes by at most
+The models hold up across the density uncertainty, and 0.20 and 0.22 lie
+just outside the measured interval, so this is a slightly conservative test:
+excess changes by at most
 0.004 for every model, LightGBM calibration stays under 0.01 and CNN
 calibration under 0.025, even though positions at 0.22 have
 nearly twice as many candidates as at 0.20. No retraining on mixed densities
 is needed.
 
+### Game-stage shift
+
+The fixed test set broken down by the guess's number within its game:
+
+| Model | Guess | Rows | Excess | Regret | Hit rate |
+| --- | --- | --- | --- | --- | --- |
+| LightGBM 5×5 | 1st | 49,503 | 0.056 | 0.070 | 0.163 |
+| LightGBM 5×5 | 2nd–3rd | 86,166 | 0.052 | 0.072 | 0.206 |
+| LightGBM 5×5 | 4th–6th | 98,795 | 0.050 | 0.070 | 0.259 |
+| LightGBM 5×5 | 7th–11th | 97,198 | 0.048 | 0.068 | 0.309 |
+| LightGBM 5×5 | 12th+ | 70,305 | 0.046 | 0.060 | 0.362 |
+| CNN 9×9 | 1st | 49,503 | 0.031 | 0.035 | 0.129 |
+| CNN 9×9 | 2nd–3rd | 86,166 | 0.029 | 0.035 | 0.168 |
+| CNN 9×9 | 4th–6th | 98,795 | 0.028 | 0.034 | 0.223 |
+| CNN 9×9 | 7th–11th | 97,198 | 0.028 | 0.033 | 0.274 |
+| CNN 9×9 | 12th+ | 70,305 | 0.028 | 0.033 | 0.335 |
+
+Neither model gets worse later in a game: excess and regret stay flat or
+fall slightly. The hit rate roughly doubles from the first guess to the
+twelfth and later, but with regret flat that comes from the positions, not
+the models: late in a game, even the safest cell available is riskier.
+
 ## Mine density in the app
 
-Estimated from four screenshots of cleared sectors, where every hidden cell is
-a flagged mine (`inf_minesweeper.screenshots` locates the sector lines and
-classifies each cell). Sectors containing anything else, such as unfinished
-cells or icons, were dropped.
+Estimated from eight screenshots of cleared sectors with the app's sector
+lines turned on, in both the light and the dark theme. In a cleared sector
+every hidden cell is a flagged mine; `inf_minesweeper.screenshots` locates
+the sector lines and classifies each cell. Sectors containing anything else,
+such as unfinished cells or icons, are dropped, and a sector that appears in
+more than one screenshot is counted once.
 
-- 58 distinct cleared sectors, 786 mines in 3,712 cells: density 0.212, with
-  a 95% interval of about 0.20 to 0.23. The simulator uses 0.21.
-- Mines per sector range from 6 to 21, with mean 13.6 and variance 9.8. A
-  binomial count at this density has variance 10.7, so the data fit
+- 148 distinct cleared sectors, 1,982 mines in 9,472 cells: density 0.209,
+  with a 95% interval of 0.201 to 0.217. The simulator uses 0.21.
+- Mines per sector range from 6 to 22, with mean 13.4 and variance 10.4. A
+  binomial count at this density has variance 10.6, so the data fit
   independent placement and rule out a fixed number of mines per sector.
 - Selection bias is small. Only cleared sectors are counted, and dense
   sectors are more likely to end up locked. In simulation at a true density
   of 0.21, locked sectors average 0.25 and cleared sectors 0.2076, against
   0.2085 for all sectors: a bias of about -0.001 when 2 to 3% of sectors are
-  locked, growing to roughly -0.005 if 10% are. Both are inside the sampling
-  error of the estimate (0.007), so 0.21 stands.
+  locked, growing to roughly -0.005 if 10% are. The first is well inside the
+  sampling error of the estimate (0.004); the second is about the same size,
+  so 0.21 stands either way.
 
 ## The dataset
 
@@ -638,16 +666,10 @@ notebooks/             exploration and modeling notebooks
 scripts/               one-off analysis scripts
 data/screenshots/      app screenshots used for the density estimate
 data/                  simulated datasets (not tracked)
-results/               results tables as CSV (tracked); figures and saved
-                       models (not tracked)
+results/               results tables as CSV (tracked); report figures
+                       (03_*.png, tracked); other figures and saved models
+                       (not tracked)
 ```
-
-## Next steps
-
-1. Report figures, including the pinned board plot (model and oracle
-   probabilities side by side on one position).
-2. Break the test results down by guess number within a game (the
-   game-stage shift).
 
 ## Later ideas
 
