@@ -2,7 +2,7 @@
 .vscode/
 data/*
 !data/screenshots
-notebooks/infinite_minesweeper_guessing.ipynb
+notebooks/InfMineSweeper.ipynb
 results/figures/*
 !results/figures/03_*.png
 results/pickles/
