@@ -98,7 +98,12 @@ class GradientBoosted:
         self.model: Any = None      # an lgb.LGBMClassifier once fitted
 
     def fit(self, windows, y, val=None, sample_weight=None) -> "GradientBoosted":
-        import lightgbm as lgb
+        try:
+            import lightgbm as lgb
+        except ImportError as e:
+            raise ImportError(
+                "GradientBoosted needs LightGBM: pip install 'inf_minesweeper[models]'"
+            ) from e
         model = lgb.LGBMClassifier(**self.params)
         kw: dict[str, Any] = {}
         if val is not None:
@@ -162,7 +167,12 @@ class ConvNeuralNet:
 
     # ---------------------------------------------------------------- fitting
     def fit(self, windows, y, val=None, sample_weight=None) -> "ConvNeuralNet":
-        import torch
+        try:
+            import torch
+        except ImportError as e:
+            raise ImportError(
+                "ConvNeuralNet needs PyTorch: pip install 'inf_minesweeper[models]'"
+            ) from e
         import torch.nn.functional as F
 
         torch.manual_seed(self.seed)

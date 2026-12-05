@@ -61,9 +61,13 @@ Requires Python 3.10+.
 python3 -m venv .venv --prompt logic
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -e .
-pip install -r requirements.txt
+pip install -r requirements.txt   # exact versions used for the results
+pip install -e .                  # the package itself
 ```
+
+To install only part of it: pip install -e . for the board, solver, 
+oracle and simulator; pip install -e \".[models]\" adds LightGBM and 
+the CNN; \".[all]\" installs everything
 
 `requirements.txt` pins the newest versions that still support Python 3.10.
 PyTorch is used for the CNN. To train on an NVIDIA GPU, install the CUDA build
@@ -149,7 +153,7 @@ reached, with its game scores:
 
 ```bash
 python -m inf_minesweeper.simulate --games 1000 --first-seed 200000 --epsilon 0 \
-    --policy results/lgb5.pkl --out data/raw/played_lgb5.npz
+    --policy results/pickles/lgb5.pkl --out data/raw/played/lgb5.npz
 ```
 
 For a CNN, set `model.symmetrize = True` before pickling to make it average
@@ -283,6 +287,7 @@ one of these shifts, not just its accuracy against labels.
 | Guesser | Cleared | Locked | Mines hit | Score | Mine chance of its guesses | Regret |
 | --- | --- | --- | --- | --- | --- | --- |
 | Random | 23.1 | 0.6 | 4.34 | 304 | 0.429 | 0.281 |
+| Logistic regression, 8 features | 23.9 | 0.5 | 3.66 | 315 | 0.277 | 0.130 |
 | LightGBM, 5×5 window | 23.8 | 0.4 | 3.54 | 316 | 0.267 | 0.114 |
 | CNN, 9×9 window | 24.0 | 0.4 | 3.23 | 318 | 0.246 | 0.069 |
 | CNN, 9×9 window, symmetrized | 24.0 | 0.4 | 3.22 | 318 | 0.240 | 0.060 |
@@ -325,10 +330,10 @@ data from games the oracle played on the same seeds.
 
 | Retrained model | Extra training data |
 | --- | --- |
-| LightGBM 5×5, DAgger | `played_lgb5.npz`: 1,000 games LightGBM 5×5 played itself |
-| LightGBM 5×5, control | `played_oracle.npz`: 1,000 games the oracle played |
-| CNN 9×9, DAgger | `played_cnn9_sym.npz`: 1,000 games the symmetrized CNN played |
-| CNN 9×9, control | `played_oracle.npz` |
+| LightGBM 5×5, DAgger | `played/lgb5.npz`: 1,000 games LightGBM 5×5 played itself |
+| LightGBM 5×5, control | `played/oracle.npz`: 1,000 games the oracle played |
+| CNN 9×9, DAgger | `played_cnn9/sym.npz`: 1,000 games the symmetrized CNN played |
+| CNN 9×9, control | `played/oracle.npz` |
 
 The extra games are split 7/8 for fitting and 1/8 for early stopping, like
 the original data. On the fixed test set, retraining does not hurt either
@@ -355,6 +360,7 @@ The real test is self-play. All eight guessers played the same 1,000 new games
 | Guesser | Score | Gain over random (95% CI) | Share of oracle's lead | Locked | Mine chance of its guesses | Regret | Safest cell unchanged |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Random | 303.1 | | 0% | 0.62 | 0.428 | 0.278 | 62% |
+| Logistic regression, 8 features | 315.7 | 12.6 ± 4.8 | 67% | 0.45 | 0.277 | 0.129 | 0.582 |
 | LightGBM 5×5 | 317.5 | 14.4 ± 4.7 | 76% | 0.44 | 0.267 | 0.113 | 57% |
 | LightGBM 5×5, DAgger | 316.1 | 13.0 ± 4.5 | 69% | 0.44 | 0.267 | 0.110 | 56% |
 | LightGBM 5×5, control | 315.4 | 12.3 ± 4.3 | 65% | 0.48 | 0.265 | 0.111 | 56% |
@@ -610,6 +616,8 @@ learn on top of these features. In the table below, the logistic
 regression uses these 8 features alone; LightGBM gets them alongside the
 one-hot window.
 
+### Result metrics
+
 | Model | Log-loss | Excess | Gap closed | ECE | Hit rate | Regret |
 | --- | --- | --- | --- | --- | --- | --- |
 | Constant, board density 0.21 | 0.793 | 0.209 | | 0.211 | 0.447 | 0.230 |
@@ -638,8 +646,8 @@ windows 3×3 to 9×9.
 
 - The CNN keeps improving with the window, unlike LightGBM: excess falls from
   0.039 at 5×5 to 0.029 at 9×9, and the 9×9 model closes 70% of the gap to the
-  oracle, with diminishing returns past 7×7. So there is useful information beyond two cells away, which trees
-  on one-hot cells could not use.
+  oracle, with diminishing returns past 7×7. So there is useful information beyond 
+  two cells away, which trees on one-hot cells could not use.
 - At 3×3 the CNN is worse than LightGBM, which also gets the 8 handcrafted
   features. From 5×5 on, the CNN is ahead.
 - The 9×9 model is among the least calibrated (ECE 0.019), though its rankings, and
@@ -675,11 +683,11 @@ not tuned, so the learned models' results are, if anything, conservative.
 | Model | Fixed settings | Size |
 | --- | --- | --- |
 | Logistic regression | 8 standardized features, L2 penalty, C = 1.0 | 9 parameters |
-| LightGBM | learning rate 0.05, 63 leaves per tree, at least 100 rows per leaf, 80% row and 50% column subsampling | 149 / 368 / 264 trees for 3×3 / 5×5 / 7×7; at most 63 leaves each (5×5: 23,184 leaves) |
+| LightGBM | learning rate 0.05, 63 leaves per tree, at least 100 rows per leaf, 80% row and 50% column subsampling | 149 / 368 / 264 trees for 3×3 / 5×5 / 7×7; at most 63 leaves each (5×5: 23,184 leaves and 22,816 splits) |
 | CNN | 64 channels per layer, batch 2,048, Adam with learning rate 0.002 and weight decay 1e-4, learning rate ×0.3 when validation loss stalls, random rotations and reflections | 11,905 / 48,961 / 86,017 / 123,073 weights for 3×3 / 5×5 / 7×7 / 9×9 |
 
 The 9×9 CNN's 123,073 weights are trained on about 1.7 million rows (the
-3,500 fitting games), roughly 14 rows per weight. Its LightGBM inputs are the
+3,500 fitting games), roughly 14 rows per weight. LightGBM's inputs are the
 one-hot window: every cell except the candidate becomes 13 yes/no columns, one
 per state (24 × 13 = 312 columns for 5×5), plus the 8 handcrafted features.
 
@@ -727,6 +735,7 @@ Generated by `scripts/findings.py` (1,000 games per policy and density, seeds 0 
 src/inf_minesweeper/   package code
 tests/                 pytest tests (*_test.py)
 notebooks/             exploration, modeling and figure notebooks
+                       + final report notebook
 scripts/               one-off analysis scripts
 data/screenshots/      app screenshots used for the density estimate
 data/                  simulated datasets (not tracked)

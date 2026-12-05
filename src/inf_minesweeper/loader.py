@@ -7,7 +7,7 @@ import json
 import numpy as np
 
 
-def load(path: str, unscored: bool = False) -> dict:
+def load_npz(path: str, unscored: bool = False) -> dict:
     """Read a file written by simulate.py.
 
     Per-row arrays (one row per candidate cell at a forced guess):

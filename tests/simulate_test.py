@@ -1,9 +1,12 @@
 import numpy as np
 import pickle
 from dataclasses import replace
+import pytest
+
+lightgbm = pytest.importorskip("lightgbm")
 
 from inf_minesweeper.board import HIDDEN, Board
-from inf_minesweeper.loader import crop, load, split_by_game
+from inf_minesweeper.loader import crop, load_npz, split_by_game
 from inf_minesweeper.simulate import Config, play_game, run
 from inf_minesweeper.models import GradientBoosted, LocalRatio
 
@@ -39,7 +42,7 @@ def test_run_save_load_and_split(tmp_path):
     data = run(games=6, cfg=SMALL, workers=2, progress=False)
     path = tmp_path / "d.npz"
     np.savez_compressed(path, allow_pickle=False, **data)
-    d = load(str(path))
+    d = load_npz(str(path))
     assert d["config"]["radius"] == 2
     n = len(d["q"])
     assert d["window"].shape == (n, 9, 9) and len(d["game"]) == n
@@ -60,8 +63,8 @@ def test_budget_rows_are_kept_with_nan_q(tmp_path):
     assert nan.any() and (~nan).any()
     path = tmp_path / "d.npz"
     np.savez_compressed(path, allow_pickle=False, **data)
-    assert not np.isnan(load(str(path))["q"]).any()          # default: dropped
-    full = load(str(path), unscored=True)
+    assert not np.isnan(load_npz(str(path))["q"]).any()          # default: dropped
+    full = load_npz(str(path), unscored=True)
     assert len(full["q"]) == len(data["q"]) and len(full["window"]) == len(data["q"])
 
 
