@@ -582,6 +582,34 @@ is the oracle probability of the cell each model would guess, so it is the
 chance of hitting a mine; the oracle's own is 0.217 and a random pick's
 0.447. "Regret" is how much higher that is than the oracle's pick.
 
+### Handcrafted features
+
+Eight summary features of the candidate's 3×3 neighborhood: the reasoning a
+player does at a glance. Four of them use a **local ratio**, the estimate a
+player makes from one touching number at a time:
+
+> local ratio = (number − flagged mines around it) ÷ (hidden cells around it)
+
+For example, a 2 with one flag and three hidden cells around it says
+1 ÷ 3 ≈ 0.33 for each of those cells.
+
+| Feature | What it measures | Why it can help |
+| --- | --- | --- |
+| `n_numbers` | How many of the 8 neighbors are revealed numbers | More touching numbers means more constraints on the cell |
+| `n_unknown` | How many neighbors are still hidden | A cell surrounded by hidden cells sits in unexplored territory, closer to the base density |
+| `n_known_mines` | How many neighbors are flagged or exploded mines | Mines the surrounding numbers have already used up |
+| `sum_numbers` | The total of the touching numbers | A rough signal of how mine-heavy the area is |
+| `ratio_mean` | The local ratio averaged over the touching numbers | A beginner's overall estimate |
+| `ratio_max` | The most pessimistic touching number | One number saying "every hidden cell around me is a mine" decides the cell; LightGBM's first split uses this feature |
+| `ratio_min` | The most optimistic touching number | Catches cells one neighbor makes look nearly safe |
+| `ratio_union` | 1 − ∏(1 − ratio): the chance at least one number says "mine", if the numbers were independent | Combines all the touching numbers into one probability |
+
+Each ratio reads one number at a time and ignores how the numbers overlap,
+which is exactly what the oracle accounts for and what the window models
+learn on top of these features. In the table below, the logistic
+regression uses these 8 features alone; LightGBM gets them alongside the
+one-hot window.
+
 | Model | Log-loss | Excess | Gap closed | ECE | Hit rate | Regret |
 | --- | --- | --- | --- | --- | --- | --- |
 | Constant, board density 0.21 | 0.793 | 0.209 | | 0.211 | 0.447 | 0.230 |

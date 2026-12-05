@@ -2,9 +2,8 @@
 .vscode/
 data/*
 !data/screenshots
-notebooks/InfMineSweeper.ipynb
 results/figures/*
-!results/figures/03_*.png
+!results/figures/final_*.png
 results/pickles/
 __pycache__/
 .ipynb_checkpoints/
