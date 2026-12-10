@@ -14,7 +14,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from inf_minesweeper.features import features_, local_ratios
+from inf_minesweeper.features import get_features, local_ratios
 from inf_minesweeper.metrics import log_loss
 
 
@@ -42,6 +42,57 @@ class LocalRatio:
     
     def predict(self, windows) -> np.ndarray:
         return np.clip(np.nanmean(local_ratios(windows), axis=1), 0.01, 0.99)
+    
+
+class LogisticOneHot:
+    """Interpretable linear baseline: L1-regularized logistic regression on the
+    one-hot k x k window (no handcrafted features). The L1 penalty pushes
+    weights to exactly zero, so the nonzero ones show which (cell, state) pairs
+    a linear model uses.
+
+    If `val` is given to `fit`, C is chosen from `Cs` by validation log-loss
+    (like early stopping for the other models); otherwise `C` is used."""
+    def __init__(self, k: int = 9, C: float = 0.01,
+                 Cs: tuple[float, ...] = (0.001, 0.01, 0.1, 1.0),
+                 max_iter: int = 200, tol: float = 1e-3) -> None:
+        self.k, self.C, self.Cs = k, C, Cs
+        self.max_iter, self.tol = max_iter, tol
+        self.model: Any = None
+        self.val_loss: dict[float, float] = {}
+
+    def _new(self, C: float) -> LogisticRegression:
+        return LogisticRegression(penalty="l1", C=C, solver="saga",
+                                  max_iter=self.max_iter, tol=self.tol, random_state=0)
+
+    def fit(self, windows, y, val=None) -> "LogisticOneHot":
+        from inf_minesweeper.features import one_hot_sparse
+        X = one_hot_sparse(windows, self.k)
+        if val is None:
+            self.model = self._new(self.C).fit(X, y)
+            return self
+        Xv = one_hot_sparse(val[0], self.k)
+        models = {}
+        for C in self.Cs:
+            models[C] = self._new(C).fit(X, y)
+            self.val_loss[C] = log_loss(np.asarray(val[1]), models[C].predict_proba(Xv)[:, 1])
+        self.C = min(self.val_loss, key=self.val_loss.__getitem__)
+        self.model = models[self.C]
+        return self
+
+    def predict(self, windows) -> np.ndarray:
+        from inf_minesweeper.features import one_hot_sparse
+        return self.model.predict_proba(one_hot_sparse(windows, self.k))[:, 1]
+
+    @property
+    def n_nonzero(self) -> int:
+        return int((self.model.coef_ != 0).sum())
+
+    def weights(self) -> np.ndarray:
+        """(k, k, 13) weights by cell and state; the centre cell is all zero."""
+        from inf_minesweeper.board import N_STATES
+        c = self.model.coef_[0].reshape(self.k * self.k - 1, N_STATES)
+        c = np.insert(c, (self.k * self.k) // 2, 0.0, axis=0)
+        return c.reshape(self.k, self.k, N_STATES)
 
 
 class LogisticFeatures:
@@ -51,11 +102,11 @@ class LogisticFeatures:
         self.model = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=1000))
 
     def fit(self, windows, y):
-        self.model.fit(features_(windows), y)
+        self.model.fit(get_features(windows), y)
         return self
 
     def predict(self, windows) -> np.ndarray:
-        return self.model.predict_proba(features_(windows))[:, 1]
+        return self.model.predict_proba(get_features(windows))[:, 1]
 
     def coefficients(self) -> dict[str, float]:
         from inf_minesweeper.features import FEATURE_NAMES
@@ -69,7 +120,7 @@ def tree_features(windows: np.ndarray, k: int = 5) -> np.ndarray:
     X = np.empty((len(windows), oh.shape[1] + 8), dtype=np.float32)
     X[:, :oh.shape[1]] = oh
     del oh
-    X[:, oh_cols(k):] = features_(windows)
+    X[:, oh_cols(k):] = get_features(windows)
     return X
     
     

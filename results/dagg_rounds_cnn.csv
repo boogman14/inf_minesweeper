@@ -1,0 +1,5 @@
+round,model,test regret,self-play regret,guess mine chance,score,gap
+0,CNN 9x9,0.034,0.058,0.241,320.346,0.024
+1,CNN 9x9,0.031,0.051,0.239,319.918,0.02
+2,CNN 9x9,0.031,0.05,0.239,319.25,0.018
+3,CNN 9x9,0.027,0.046,0.238,319.891,0.019

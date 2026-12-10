@@ -32,6 +32,18 @@ that a bad guess costs more than the points it forfeits.
 3. Does a better probability estimate raise the game score (more sectors
    cleared, fewer locked)?
 
+### Answers
+
+1. The 9×9 CNN closes 70% of the log-loss gap between a constant and the 
+   exact oracle; its guesses hit a mine 25.1% of the time against the 
+   oracle's 21.7%.
+2. LightGBM stops improving after 5×5 (48%); the CNN keeps improving to 
+   9×9 (32% → 60% → 66% → 70%), with diminishing returns.
+3. Yes: in 1,000 self-play games the CNN captures 91% of the oracle's score 
+   lead over random guessing, LightGBM 76%, an 8-feature logistic regression 
+   67%. Every model's regret in its own games is about 1.7× its test-set regret, 
+   and neither DAgger nor reweighting changes that ratio.
+
 ## Status
 
 | Module | Purpose | State |
@@ -43,13 +55,13 @@ that a bad guess costs more than the points it forfeits.
 | `simulate.py` | Plays games and logs forced-guess positions as data | Done |
 | `loader.py` | Loads the dataset, splits by game, crops windows | Done |
 | `features.py` | Handcrafted features, one-hot windows, CNN channels, rotations and reflections | Done |
-| `models.py` | Baselines (constant, local ratio, logistic), LightGBM, and a CNN | Done |
+| `models.py` | Baselines (constant, local ratio, logistic on one-hot & features), LightGBM, and a CNN | Done |
 | `metrics.py` | Log-loss, Brier, excess loss over the oracle, calibration, guess quality | Done |
 | `plotting.py` | Shared figure style and colors for notebooks and the report | Done |
 | `notebooks/01_exploration.ipynb` | Dataset exploration; saves figures to `results/figures/` | Done |
 | `notebooks/02_modeling.ipynb` | Baselines and models; density, game-stage and policy shift (DAgger, weighting); saves tables to `results/` | Done |
 | `notebooks/03_figures.ipynb` | Figures for the presentation and report: model diagram, example boards, window size, calibration, self-play | Done |
-| `notebooks/InfMineSweeper.ipynb` | The final report: the three questions answered end to end, loading saved results by default | In progress |
+| `notebooks/InfMineSweeper.ipynb` | The final report: the three questions answered end to end, loading saved results by default | Done |
 | `scripts/findings.py` | Recomputes every number in "Findings so far" | Done |
 | `scripts/screenshot_density.py` | Computes and prints the density estimate | Done |
 
@@ -65,9 +77,9 @@ pip install -r requirements.txt   # exact versions used for the results
 pip install -e .                  # the package itself
 ```
 
-To install only part of it: pip install -e . for the board, solver, 
-oracle and simulator; pip install -e \".[models]\" adds LightGBM and 
-the CNN; \".[all]\" installs everything
+To install only part of it: `pip install -e .` gives the board, solver, oracle
+and simulator; `pip install -e ".[models]"` adds LightGBM and the CNN;
+`pip install -e ".[all]"` installs everything, notebooks and tests included.
 
 `requirements.txt` pins the newest versions that still support Python 3.10.
 PyTorch is used for the CNN. To train on an NVIDIA GPU, install the CUDA build
@@ -174,7 +186,7 @@ X = crop(d["window"], 5)                     # 5x5 windows from the stored 9x9
 y, q = d["mine"], d["q"]                     # label and oracle probability
 ```
 
-Run the tests (32 tests, about 45 seconds):
+Run the tests (34 tests, about 45 seconds):
 
 ```bash
 pytest
@@ -287,7 +299,6 @@ one of these shifts, not just its accuracy against labels.
 | Guesser | Cleared | Locked | Mines hit | Score | Mine chance of its guesses | Regret |
 | --- | --- | --- | --- | --- | --- | --- |
 | Random | 23.1 | 0.6 | 4.34 | 304 | 0.429 | 0.281 |
-| Logistic regression, 8 features | 23.9 | 0.5 | 3.66 | 315 | 0.277 | 0.130 |
 | LightGBM, 5×5 window | 23.8 | 0.4 | 3.54 | 316 | 0.267 | 0.114 |
 | CNN, 9×9 window | 24.0 | 0.4 | 3.23 | 318 | 0.246 | 0.069 |
 | CNN, 9×9 window, symmetrized | 24.0 | 0.4 | 3.22 | 318 | 0.240 | 0.060 |
@@ -299,7 +310,7 @@ regret is how much higher that is than the safest cell available.
 On the same seeds, LightGBM's score of 316 captures 63% of the oracle's lead
 over random guessing ((316 - 304) / (323 - 304)), and the 9×9 CNN's 318
 captures 74%. These shares have a wide margin of error: on seeds 300,000 and
-up (DAgger section below) the same two models capture 76% and 82%, and each
+up (DAgger section below) the same two models capture 76% and 91%, and each
 gain over random carries an interval of about ±4.5 points.
 
 The policy shift is real, and affects both kinds of model. In their own games,
@@ -308,9 +319,9 @@ CNN's (symmetrized) is 0.060 against 0.034. Missed safe cells
 persist: a safe cell the guesser does not take stays on the frontier and is
 passed over again at the next forced guess. The safest cell is the same cell
 as at the previous forced guess in 13% of positions when the oracle plays
-(ties), 56% when the model plays, and 62% when guessing at random. So per-guess
-regret in self-play counts one missed cell several times, and the game score
-is the cleaner summary.
+(ties), 56% when LightGBM 5&times;5plays, and 62% when guessing at random. 
+So per-guess regret in self-play counts one missed cell several times, and the 
+game score is the cleaner summary.
 
 ### Retraining on the model's own games (DAgger)
 
@@ -322,7 +333,7 @@ covered. DAgger runs the model, has the expert label the states it actually
 visited, adds them to the training data, and retrains. Here the model's own
 games supply the positions, and the true mines and the oracle supply the
 labels. The full algorithm repeats this loop; below, one round is run for both
-models with a control, then three rounds for LightGBM.
+models with a control, then three rounds for each model.
 
 To separate the effect of the right data from the effect of more
 data, each model is also retrained with a control: the same amount of extra
@@ -332,7 +343,7 @@ data from games the oracle played on the same seeds.
 | --- | --- |
 | LightGBM 5×5, DAgger | `played/lgb5.npz`: 1,000 games LightGBM 5×5 played itself |
 | LightGBM 5×5, control | `played/oracle.npz`: 1,000 games the oracle played |
-| CNN 9×9, DAgger | `played_cnn9/sym.npz`: 1,000 games the symmetrized CNN played |
+| CNN 9×9, DAgger | `played/cnn9_sym.npz`: 1,000 games the symmetrized CNN played |
 | CNN 9×9, control | `played/oracle.npz` |
 
 The extra games are split 7/8 for fitting and 1/8 for early stopping, like
@@ -345,28 +356,28 @@ model:
 | LightGBM 5×5, DAgger | 0.049 | 49% | 0.003 | 0.284 |
 | LightGBM 5×5, control | 0.049 | 49% | 0.007 | 0.283 |
 | CNN 9×9, symmetrized | 0.029 | 70% | 0.019 | 0.251 |
-| CNN 9×9, DAgger | 0.025 | 74% | 0.010 | 0.247 |
-| CNN 9×9, control | 0.026 | 73% | 0.012 | 0.249 |
+| CNN 9×9, DAgger | 0.026 | 73% | 0.013 | 0.249 |
+| CNN 9×9, control | 0.027 | 72% | 0.008 | 0.250 |
 
 LightGBM barely moves with either kind of extra data, so it is limited by
-what trees on one-hot cells can represent. The CNN improves with both, so it
-was still limited by data. DAgger is slightly ahead of the control for the
-CNN, but retraining the CNN alone shifts its scores by a few tenths of a
-point (GPU randomness), so this difference is not conclusive.
+what trees on one-hot cells can represent. The CNN improves with both (70% →
+73% DAgger, 72% control), so it was still limited by data. On the test set the
+DAgger–control difference is within the run-to-run variation of CNN training
+(GPU randomness shifts a retrained CNN by a few tenths of a point).
 
-The real test is self-play. All eight guessers played the same 1,000 new games
+The real test is self-play. All nine guessers played the same 1,000 new games
 (seeds 300,000 to 300,999), with every forced guess made by the guesser:
 
 | Guesser | Score | Gain over random (95% CI) | Share of oracle's lead | Locked | Mine chance of its guesses | Regret | Safest cell unchanged |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Random | 303.1 | | 0% | 0.62 | 0.428 | 0.278 | 62% |
-| Logistic regression, 8 features | 315.7 | 12.6 ± 4.8 | 67% | 0.45 | 0.277 | 0.129 | 0.582 |
+| Logistic regression, 8 features | 315.7 | 12.6 ± 4.8 | 67% | 0.45 | 0.277 | 0.130 | 58% |
 | LightGBM 5×5 | 317.5 | 14.4 ± 4.7 | 76% | 0.44 | 0.267 | 0.113 | 57% |
 | LightGBM 5×5, DAgger | 316.1 | 13.0 ± 4.5 | 69% | 0.44 | 0.267 | 0.110 | 56% |
 | LightGBM 5×5, control | 315.4 | 12.3 ± 4.3 | 65% | 0.48 | 0.265 | 0.111 | 56% |
-| CNN 9×9, symmetrized | 318.5 | 15.4 ± 4.7 | 82% | 0.37 | 0.240 | 0.058 | 47% |
-| CNN 9×9, DAgger | 320.2 | 17.0 ± 4.7 | 90% | 0.34 | 0.238 | 0.055 | 47% |
-| CNN 9×9, control | 320.2 | 17.1 ± 4.8 | 91% | 0.35 | 0.239 | 0.058 | 48% |
+| CNN 9×9, symmetrized | 320.3 | 17.2 ± 4.7 | 91% | 0.34 | 0.241 | 0.058 | 47% |
+| CNN 9×9, DAgger | 319.9 | 16.8 ± 4.7 | 89% | 0.33 | 0.238 | 0.053 | 45% |
+| CNN 9×9, control | 318.9 | 15.8 ± 4.6 | 83% | 0.36 | 0.240 | 0.057 | 47% |
 | Oracle | 322.0 | 18.9 ± 4.4 | 100% | 0.29 | 0.224 | 0 | 13% |
 
 "Gain over random" is the mean per-game score difference from random guessing
@@ -377,11 +388,13 @@ The models without retraining reproduce the earlier self-play run on seeds
 200,000 and up almost exactly (regret 0.114 and 0.060 there), so the policy
 shift is not a quirk of one set of games.
 
-**One round of DAgger did not remove the shift.** Regret in the model's own
-games fell by only 0.003 for both models, no more than the control's change.
-Scores moved by a point or two, well inside the ±4 to 5 point intervals, and
-the share of passed-over safe cells (safest cell unchanged) stayed the same:
-56 to 57% for LightGBM, 47 to 48% for the CNN. Two observations explain why:
+**One round of DAgger did not remove the shift.** For LightGBM, regret in its
+own games fell by only 0.003 (0.113 → 0.110), no more than with the control
+(0.111). For the CNN, DAgger did slightly better than its control (0.058 →
+0.053, against 0.057), and the share of passed-over safe cells fell from 47%
+to 45%. But every model still has a self-play regret about 1.6 to 1.7 times
+its test-set regret, and scores moved by a point or two, well inside the ±4 to
+5 point intervals. Two observations explain why:
 
 - The model's guesses are not worse in its own games. Their mine chance there
   (0.267 for LightGBM, 0.240 for the CNN) is no higher than on the fixed test
@@ -393,28 +406,35 @@ the share of passed-over safe cells (safest cell unchanged) stayed the same:
 - DAgger fixes errors caused by unfamiliar inputs. Here the errors are the
   model's ordinary ranking errors, which more examples of the same kind do not
   remove: LightGBM barely improved with any extra data, and the CNN improved
-  equally with the model's own games and the oracle's.
+  with both kinds, its own games only slightly more than the oracle's.
 
-**Several rounds close the gap only slightly.** Full DAgger repeats the loop:
-each round, the current model plays 1,000 games on fresh seeds, those games
-are added to everything collected so far, and the model is retrained. Over
-three rounds with LightGBM 5×5, each model scored on the fixed test set and in
-1,000 self-play games on the same evaluation seeds (300,000 to 300,999):
+**Several rounds close the gap only in proportion.** Full DAgger repeats the
+loop: each round, the current model plays 1,000 games on fresh seeds (400,000
+and up), those games are added to everything collected so far, and the model
+is retrained. Over three rounds for each model, each round's model scored on
+the fixed test set and in 1,000 self-play games on the same evaluation seeds
+(300,000 to 300,999):
 
-| Round | Extra self-play games in training | Test-set regret | Self-play regret | Gap | Mine chance of its guesses | Score |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0 (original) | 0 | 0.067 | 0.113 | 0.046 | 0.267 | 317.5 |
-| 1 | 1,000 | 0.066 | 0.111 | 0.044 | 0.266 | 315.0 |
-| 2 | 2,000 | 0.065 | 0.108 | 0.043 | 0.266 | 317.7 |
-| 3 | 3,000 | 0.064 | 0.107 | 0.043 | 0.265 | 316.5 |
+| Model | Round | Extra self-play games in training | Test-set regret | Self-play regret | Gap | Self-play ÷ test | Mine chance of its guesses | Score |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LightGBM 5×5 | 0 (original) | 0 | 0.067 | 0.113 | 0.046 | 1.69 | 0.267 | 317.5 |
+| LightGBM 5×5 | 1 | 1,000 | 0.066 | 0.111 | 0.044 | 1.68 | 0.266 | 315.0 |
+| LightGBM 5×5 | 2 | 2,000 | 0.065 | 0.108 | 0.043 | 1.66 | 0.266 | 317.7 |
+| LightGBM 5×5 | 3 | 3,000 | 0.064 | 0.107 | 0.043 | 1.67 | 0.265 | 316.5 |
+| CNN 9×9 | 0 (original) | 0 | 0.034 | 0.058 | 0.024 | 1.71 | 0.241 | 320.3 |
+| CNN 9×9 | 1 | 1,000 | 0.031 | 0.051 | 0.020 | 1.65 | 0.239 | 319.9 |
+| CNN 9×9 | 2 | 2,000 | 0.031 | 0.050 | 0.018 | 1.61 | 0.239 | 319.3 |
+| CNN 9×9 | 3 | 3,000 | 0.027 | 0.046 | 0.019 | 1.70 | 0.238 | 319.9 |
 
-Self-play regret falls steadily, by 0.006 over three rounds, but test-set
-regret falls by half as much at the same time, so part of the gain is simply
-more training data. The gap between the two shrinks from 0.046 to 0.043,
-about 7%, and stops shrinking after round 2. Scores move within noise. This
-fits the explanation above: most of the gap is repeated ranking errors, which
-extra self-play data barely reduces. (The multi-round run has no control, so
-it cannot separate the self-play data's contribution from the data's size.)
+For LightGBM the gap shrinks from 0.046 to 0.043, about 7%, and stops
+shrinking after round 2. For the CNN it shrinks more, from 0.024 to 0.018 to
+0.019, about a fifth, which fits the CNN still being limited by data. But
+test-set regret falls just as fast for both models, and the ratio of
+self-play to test-set regret ends where it started, at about 1.7. Each round
+makes the model better in general and its self-play regret follows; the extra
+self-play data does not remove the repeated ranking errors behind the gap.
+Scores move within noise. (These runs have no control, so they cannot separate
+the self-play data's contribution from the data's size.)
 
 **Weighting the missed positions does not help either.** If the gap comes
 from repeated ranking errors, training could focus on them. All available
@@ -423,23 +443,25 @@ sets, never the evaluation games), and every position where the original
 model picked a cell worse than the safest by more than 0.1 got extra weight.
 Weight 1 is the control, the same data unweighted. Each model's missed
 positions are its own: 32% of the rows for LightGBM 5×5, 14% for the CNN
-9×9, which ranks better.
+9×9, which ranks better. Every retrained model and its self-play games are
+saved, so rerunning the notebook reproduces these numbers exactly.
 
 | Model | Weight on missed positions | Test-set regret | Self-play regret | Gap | Score |
 | --- | --- | --- | --- | --- | --- |
 | LightGBM 5×5 | 1 (control) | 0.065 | 0.112 | 0.047 | 314.6 |
 | LightGBM 5×5 | 3 | 0.066 | 0.112 | 0.046 | 315.5 |
 | LightGBM 5×5 | 10 | 0.067 | 0.115 | 0.047 | 315.0 |
-| CNN 9×9, symmetrized | 1 (control) | 0.035 | 0.057 | 0.023 | 320.7 |
-| CNN 9×9, symmetrized | 3 | 0.035 | 0.058 | 0.023 | 319.6 |
-| CNN 9×9, symmetrized | 10 | 0.038 | 0.065 | 0.027 | 318.7 |
+| CNN 9×9, symmetrized | 1 (control) | 0.035 | 0.057 | 0.022 | 320.7 |
+| CNN 9×9, symmetrized | 3 | 0.034 | 0.056 | 0.022 | 320.1 |
+| CNN 9×9, symmetrized | 10 | 0.040 | 0.059 | 0.020 | 319.2 |
 
 Both models respond the same way. Weight 3 changes nothing, and weight 10
 makes the model worse on both the test set and in self-play, slightly for
-LightGBM (0.065 → 0.067 and 0.112 → 0.115) and more clearly for the CNN
-(0.035 → 0.038 and 0.057 → 0.065): focusing on the hard positions costs
-accuracy elsewhere without fixing them. The scores differ by about 2 points,
-well inside the ±4.7-point interval.
+LightGBM (0.065 → 0.067 and 0.112 → 0.115) and more clearly for the CNN on
+the test set (0.035 → 0.040, and 0.057 → 0.059 in self-play): focusing on the
+hard positions costs accuracy elsewhere without fixing them. The CNN's gap at
+weight 10 is slightly smaller only because its test-set regret got worse. The
+scores differ by at most 1.5 points, well inside the ±4.7-point interval.
 
 So neither model misses these positions for lack of emphasis in training.
 Most likely it cannot rank them correctly from what it sees. For LightGBM
@@ -452,7 +474,8 @@ is about 1.6 to 1.7 times test-set regret for both models (0.112 against
 0.065 for LightGBM, 0.057 against 0.035 for the CNN). So the way to play
 better in self-play is a model that ranks cells better in general, which is
 where the CNN's larger window helps, rather than training on the model's own
-positions or reweighting them. The CNN passes over the safest cell less
+positions or reweighting them. DAgger helps the CNN somewhat, but only as much
+as it improves the model overall. The CNN passes over the safest cell less
 often than LightGBM (47% against 57% of positions) and has half its regret.
 
 ### Density shift
@@ -474,18 +497,18 @@ simulated at densities 0.20 and 0.22 on unseen seeds (CNN rows symmetrized):
 
 | CNN window | Density | Excess | Gap closed | ECE | Hit rate | Oracle hit rate |
 | --- | --- | --- | --- | --- | --- | --- |
-| 3×3 | 0.20 | 0.069 | 31% | 0.003 | 0.317 | 0.227 |
-| 3×3 | 0.21 (test set) | 0.065 | 32% | 0.004 | 0.313 | 0.217 |
-| 3×3 | 0.22 | 0.064 | 31% | 0.003 | 0.297 | 0.202 |
-| 5×5 | 0.20 | 0.041 | 58% | 0.009 | 0.276 | 0.227 |
+| 3×3 | 0.20 | 0.069 | 31% | 0.004 | 0.317 | 0.227 |
+| 3×3 | 0.21 (test set) | 0.065 | 32% | 0.005 | 0.314 | 0.217 |
+| 3×3 | 0.22 | 0.064 | 31% | 0.003 | 0.298 | 0.202 |
+| 5×5 | 0.20 | 0.041 | 58% | 0.009 | 0.277 | 0.227 |
 | 5×5 | 0.21 (test set) | 0.039 | 60% | 0.004 | 0.268 | 0.217 |
-| 5×5 | 0.22 | 0.037 | 60% | 0.006 | 0.254 | 0.202 |
-| 7×7 | 0.20 | 0.033 | 67% | 0.011 | 0.265 | 0.227 |
-| 7×7 | 0.21 (test set) | 0.032 | 66% | 0.015 | 0.259 | 0.217 |
-| 7×7 | 0.22 | 0.029 | 69% | 0.009 | 0.243 | 0.202 |
-| 9×9 | 0.20 | 0.030 | 69% | 0.017 | 0.258 | 0.227 |
+| 5×5 | 0.22 | 0.037 | 60% | 0.004 | 0.254 | 0.202 |
+| 7×7 | 0.20 | 0.035 | 65% | 0.017 | 0.266 | 0.227 |
+| 7×7 | 0.21 (test set) | 0.032 | 66% | 0.015 | 0.258 | 0.217 |
+| 7×7 | 0.22 | 0.030 | 67% | 0.013 | 0.244 | 0.202 |
+| 9×9 | 0.20 | 0.031 | 69% | 0.016 | 0.258 | 0.227 |
 | 9×9 | 0.21 (test set) | 0.029 | 70% | 0.019 | 0.251 | 0.217 |
-| 9×9 | 0.22 | 0.027 | 71% | 0.012 | 0.237 | 0.202 |
+| 9×9 | 0.22 | 0.027 | 71% | 0.014 | 0.237 | 0.202 |
 
 The models hold up across the density uncertainty, and 0.20 and 0.22 lie
 just outside the measured interval, so this is a slightly conservative test:
@@ -578,10 +601,10 @@ The current dataset comes from 5,000 games, seeds 0 to 4,999
 
 ## Model results
 
-LightGBM and the CNN are trained on 3,500 games of the 5,000-game dataset,
-with 500 games for early stopping; the baselines, which need no early
-stopping, use all 4,000 training games. Everything is tested on the 1,000
-held-out games. "Excess" is the expected
+LLightGBM, the CNN and the L1 logistic regression are trained on 3,500 games 
+of the 5,000-game dataset, with 500 games for early stopping or choosing C; 
+the other baselines, which need neither, use all 4,000 training games. 
+Everything is tested on the 1,000 held-out games. "Excess" is the expected
 log-loss above the oracle's, so 0 is perfect. "Gap closed" is measured from
 the mine-rate constant to the oracle. "ECE" is calibration error. "Hit rate"
 is the oracle probability of the cell each model would guess, so it is the
@@ -594,10 +617,12 @@ Eight summary features of the candidate's 3×3 neighborhood: the reasoning a
 player does at a glance. Four of them use a **local ratio**, the estimate a
 player makes from one touching number at a time:
 
-> local ratio = (number − flagged mines around it) ÷ (hidden cells around it)
+$$ \text{Local Ratio} \equiv \Phi(c) = \frac{n - N_m}{N_h} $$
 
-For example, a 2 with one flag and three hidden cells around it says
-1 ÷ 3 ≈ 0.33 for each of those cells.
+where $c$ is the candidate cell, $n$ is the revealed number, $N_{m}$ is the 
+number of flags or exploded mines touching that cell, and $N_{h}$ is the number 
+of hidden cells touching it.For example, a 2 with one flag and three hidden cells 
+around it says 1 ÷ 3 ≈ 0.33 for each of those cells.
 
 | Feature | What it measures | Why it can help |
 | --- | --- | --- |
@@ -608,28 +633,29 @@ For example, a 2 with one flag and three hidden cells around it says
 | `ratio_mean` | The local ratio averaged over the touching numbers | A beginner's overall estimate |
 | `ratio_max` | The most pessimistic touching number | One number saying "every hidden cell around me is a mine" decides the cell; LightGBM's first split uses this feature |
 | `ratio_min` | The most optimistic touching number | Catches cells one neighbor makes look nearly safe |
-| `ratio_union` | 1 − ∏(1 − ratio): the chance at least one number says "mine", if the numbers were independent | Combines all the touching numbers into one probability |
+| `ratio_union` | $1 − \prod (1 − R)$: the chance at least one number says "mine", if the numbers were independent | Combines all the touching numbers into one probability |
 
 Each ratio reads one number at a time and ignores how the numbers overlap,
 which is exactly what the oracle accounts for and what the window models
-learn on top of these features. In the table below, the logistic
+learn on top of these features. In the results below, the logistic
 regression uses these 8 features alone; LightGBM gets them alongside the
 one-hot window.
 
-### Result metrics
+### Results
 
 | Model | Log-loss | Excess | Gap closed | ECE | Hit rate | Regret |
 | --- | --- | --- | --- | --- | --- | --- |
 | Constant, board density 0.21 | 0.793 | 0.209 | | 0.211 | 0.447 | 0.230 |
 | Constant, training mine rate | 0.681 | 0.096 | 0% | 0.003 | 0.447 | 0.230 |
 | Local ratio (no fitting) | 0.654 | 0.069 | 28% | 0.013 | 0.319 | 0.102 |
+| L1 logistic regression, 9×9 one-hot | 0.653 | 0.069 | 28% | 0.022 | 0.316 | 0.098 |
 | Logistic regression, 8 features | 0.644 | 0.061 | 36% | 0.010 | 0.305 | 0.088 |
 | LightGBM, 3×3 window | 0.638 | 0.054 | 43% | 0.005 | 0.289 | 0.071 |
 | LightGBM, 5×5 window | 0.634 | 0.050 | 48% | 0.006 | 0.284 | 0.067 |
 | LightGBM, 7×7 window | 0.635 | 0.051 | 47% | 0.008 | 0.283 | 0.066 |
-| CNN, 3×3 window | 0.650 | 0.065 | 32% | 0.004 | 0.313 | 0.095 |
+| CNN, 3×3 window | 0.650 | 0.065 | 32% | 0.005 | 0.314 | 0.097 |
 | CNN, 5×5 window | 0.622 | 0.039 | 60% | 0.004 | 0.268 | 0.051 |
-| CNN, 7×7 window | 0.615 | 0.032 | 66% | 0.015 | 0.259 | 0.041 |
+| CNN, 7×7 window | 0.615 | 0.032 | 66% | 0.015 | 0.258 | 0.041 |
 | CNN, 9×9 window | 0.612 | 0.029 | 70% | 0.019 | 0.251 | 0.034 |
 
 - LightGBM closes about half the gap to the oracle and is well calibrated
@@ -646,8 +672,8 @@ windows 3×3 to 9×9.
 
 - The CNN keeps improving with the window, unlike LightGBM: excess falls from
   0.039 at 5×5 to 0.029 at 9×9, and the 9×9 model closes 70% of the gap to the
-  oracle, with diminishing returns past 7×7. So there is useful information beyond 
-  two cells away, which trees on one-hot cells could not use.
+  oracle, with diminishing returns past 7×7. So there is useful information
+  beyond two cells away, which trees on one-hot cells could not use.
 - At 3×3 the CNN is worse than LightGBM, which also gets the 8 handcrafted
   features. From 5×5 on, the CNN is ahead.
 - The 9×9 model is among the least calibrated (ECE 0.019), though its rankings, and
@@ -658,36 +684,32 @@ windows 3×3 to 9×9.
   until only the candidate is left. Early stopping chose epochs 10, 6, 5 and
   3 for 3×3 to 9×9.
 
-The proposal planned an L1-regularized logistic regression on the one-hot
-window, as an interpretable baseline whose nonzero weights would show which
-cells and states matter. It was not run. Two other parts of the project
-cover what it was meant to show. The logistic regression on 8 handcrafted
-features is the interpretable linear baseline, and it closes 36% of the gap.
-The window-size sweep answers the question of which cells matter more
-directly than sparse weights would. A linear model can only add up evidence
-from each cell separately, while a mine probability depends on how the
-numbers around a cell combine. LightGBM and the CNN can learn those
-combinations, and they close 48% and 70% of the gap.
-
-An L1 model on the 9×9 one-hot window (81 cells × 13 states, about 1,000
-features) would still be a cheap extension. Its weights would show which
-offsets and states a linear model uses, a useful contrast with the CNN.
+The proposal planned an L1-regularized logistic regression on the one-hot window, 
+as an interpretable linear baseline. On the full 9×9 window (1,040 yes/no columns, 
+C chosen on the validation games) it closes 28% of the gap, about the same as the 
+local-ratio rule with no fitting and well below the logistic regression on 8 
+handcrafted features (36%). The penalty does not find a small set of cells that 
+matter: the chosen model keeps 504 of its 1,040 weights. A linear model can only add 
+up evidence from each cell separately, while a mine's probability depends on how the 
+numbers around a cell combine. LightGBM and the CNN can learn those combinations, 
+and they close 48% and 70% of the gap.
 
 ### Hyperparameters and model size
 
-Only the window size was varied on purpose. Early stopping on the 500
-validation games chose the number of trees (patience 100 rounds) and of
-epochs (patience 3); every other setting was fixed at a common default and
-not tuned, so the learned models' results are, if anything, conservative.
+Only the window size and the L1 penalty strength C were varied on purpose. Early 
+stopping on the 500 validation games chose the number of trees (patience 100 
+rounds) and of epochs (patience 3); every other setting was fixed at a common default 
+and not tuned, so the learned models' results are, if anything, conservative.
 
 | Model | Fixed settings | Size |
 | --- | --- | --- |
+| L1 logistic regression | 9×9 one-hot window, L1 penalty, `saga` solver; C = 0.01 chosen on validation from 0.001, 0.01, 0.1, 1 | 504 of 1,040 weights nonzero |
 | Logistic regression | 8 standardized features, L2 penalty, C = 1.0 | 9 parameters |
-| LightGBM | learning rate 0.05, 63 leaves per tree, at least 100 rows per leaf, 80% row and 50% column subsampling | 149 / 368 / 264 trees for 3×3 / 5×5 / 7×7; at most 63 leaves each (5×5: 23,184 leaves and 22,816 splits) |
+| LightGBM | learning rate 0.05, 63 leaves per tree, at least 100 rows per leaf, 80% row and 50% column subsampling | 149 / 368 / 264 trees for 3×3 / 5×5 / 7×7, every tree using all 63 leaves (5×5: 23,184 leaves, 22,816 splits) |
 | CNN | 64 channels per layer, batch 2,048, Adam with learning rate 0.002 and weight decay 1e-4, learning rate ×0.3 when validation loss stalls, random rotations and reflections | 11,905 / 48,961 / 86,017 / 123,073 weights for 3×3 / 5×5 / 7×7 / 9×9 |
 
-The 9×9 CNN's 123,073 weights are trained on about 1.7 million rows (the
-3,500 fitting games), roughly 14 rows per weight. LightGBM's inputs are the
+The 9×9 CNN's 123,073 weights are trained on about 1.4 million rows (the
+3,500 fitting games), roughly 12 rows per weight. LightGBM's inputs are the
 one-hot window: every cell except the candidate becomes 13 yes/no columns, one
 per state (24 × 13 = 312 columns for 5×5), plus the 8 handcrafted features.
 
@@ -734,8 +756,8 @@ Generated by `scripts/findings.py` (1,000 games per policy and density, seeds 0 
 ```
 src/inf_minesweeper/   package code
 tests/                 pytest tests (*_test.py)
-notebooks/             exploration, modeling and figure notebooks
-                       + final report notebook
+notebooks/             exploration, modeling and figure notebooks, and the
+                       final report
 scripts/               one-off analysis scripts
 data/screenshots/      app screenshots used for the density estimate
 data/                  simulated datasets (not tracked)
@@ -748,12 +770,9 @@ results/               results tables as CSV (tracked); report figures
 
 Outside the scope of this project:
 
-- **Multi-round DAgger on the CNN:** the CNN got one round of DAgger, and LightGBM
-  three. Repeating the loop for the CNN would show whether a model that was still
-  limited by data closes more of its self-play gap than LightGBM did.
-- **Logistic regression in self-play:** it was only scored on the fixed test
-  set. Playing it on the same 1,000 evaluation games would add a third point
-  to the "better probabilities, better play" comparison.
+- **DAgger with a control over several rounds:** the multi-round runs have no
+  control, so they cannot separate the self-play data's effect from more data.
+  Running the same rounds with oracle-played games would settle it.
 - **Larger CNN windows:** the CNN kept improving up to 9×9, with diminishing returns.
   Trying 11×11 or 13×13 would test whether its remaining misses depend on cells
   further out. The dataset stores 9×9 windows, so this means regenerating the data

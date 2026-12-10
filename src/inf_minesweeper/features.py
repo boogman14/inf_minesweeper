@@ -8,6 +8,7 @@ A window holds player-visible cell states (see board.py): 0-8 revealed number, 9
 from __future__ import annotations
 
 import numpy as np
+import scipy.sparse as sp
 
 from inf_minesweeper.board import FLAGGED, HIDDEN, MINE_HIT, N_STATES
 from inf_minesweeper.loader import crop
@@ -52,7 +53,7 @@ def local_ratios(windows: np.ndarray) -> np.ndarray:
     return np.stack([ratio[:, 2 + dy, 2 + dx] for dy, dx in _OFFSETS], axis=1)
 
 
-def features_(windows: np.ndarray) -> np.ndarray:
+def get_features(windows: np.ndarray) -> np.ndarray:
     """(N, 8) float array of simple features; columns are FEATURE_NAMES"""
     w3 = crop(windows, 3).reshape(len(windows), 9)
     w3 = np.delete(w3, 4, axis=1)
@@ -79,6 +80,22 @@ def one_hot(windows: np.ndarray, k: int = 5) -> np.ndarray:
     w = crop(windows, k).reshape(len(windows), k * k)
     w = np.delete(w, (k *k) // 2, axis=1)
     return np.eye(N_STATES, dtype=np.uint8)[w].reshape(len(windows), -1)
+
+
+def one_hot_sparse(windows: np.ndarray, k: int = 9):
+    """Sparse version of `one_hot`: the same (cell, state) columns, centre cell
+    dropped, as a scipy CSR matrix. For k = 9 each row has 80 ones out of 1,040
+    columns, so the full dataset fits in memory where the dense float version
+    (about 12 GB) would not."""
+    import scipy.sparse as sp
+
+    w = crop(windows, k).reshape(len(windows), k * k)
+    w = np.delete(w, (k * k) // 2, axis=1).astype(np.int64)
+    n, m = w.shape
+    cols = (np.arange(m) * N_STATES + w).ravel()
+    rows = np.repeat(np.arange(n), m)
+    data = np.ones(n * m, dtype=np.float32)
+    return sp.csr_matrix((data, (rows, cols)), shape=(n, m * N_STATES))
 
 
 def channels(windows: np.ndarray, k: int = 9) -> np.ndarray:
