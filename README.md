@@ -459,17 +459,17 @@ saved, so rerunning the notebook reproduces these numbers exactly.
 | LightGBM 5×5 | 1 (control) | 0.065 | 0.112 | 0.047 | 314.6 |
 | LightGBM 5×5 | 3 | 0.066 | 0.112 | 0.046 | 315.5 |
 | LightGBM 5×5 | 10 | 0.067 | 0.115 | 0.047 | 315.0 |
-| CNN 9×9, symmetrized | 1 (control) | 0.035 | 0.057 | 0.022 | 320.7 |
-| CNN 9×9, symmetrized | 3 | 0.034 | 0.056 | 0.022 | 320.1 |
-| CNN 9×9, symmetrized | 10 | 0.040 | 0.059 | 0.020 | 319.2 |
+| CNN 9×9, symmetrized | 1 (control) | 0.036 | 0.057 | 0.022 | 319.9 |
+| CNN 9×9, symmetrized | 3 | 0.035 | 0.058 | 0.022 | 319.6 |
+| CNN 9×9, symmetrized | 10 | 0.037 | 0.063 | 0.026 | 319.6 |
 
 Both models respond the same way. Weight 3 changes nothing, and weight 10
-makes the model worse on both the test set and in self-play, slightly for
-LightGBM (0.065 → 0.067 and 0.112 → 0.115) and more clearly for the CNN on
-the test set (0.035 → 0.040, and 0.057 → 0.059 in self-play): focusing on the
-hard positions costs accuracy elsewhere without fixing them. The CNN's gap at
-weight 10 is slightly smaller only because its test-set regret got worse. The
-scores differ by at most 1.5 points, well inside the ±4.7-point interval.
+makes the model worse: LightGBM's test-set regret goes from 0.065 to 0.067
+and its self-play regret from 0.112 to 0.115; the CNN's go from 0.036 to
+0.037 and from 0.057 to 0.063, so its gap widens from 0.022 to 0.026.
+Focusing on the hard positions costs accuracy elsewhere, most of all in the
+model's own games, without fixing them. The scores differ by at most 1
+point, well inside the ±4.7-point interval.
 
 So neither model misses these positions for lack of emphasis in training.
 Most likely it cannot rank them correctly from what it sees. For LightGBM
@@ -478,8 +478,8 @@ sees a 9×9 window and can combine cells, so its remaining misses most likely
 depend on cells outside its window, which no reweighting can supply.
 
 The self-play gap scales with the model's ordinary error: self-play regret
-is about 1.6 to 1.7 times test-set regret for both models (0.112 against
-0.065 for LightGBM, 0.057 against 0.035 for the CNN). So the way to play
+is about 1.6 to 1.7 times test-set regret for both models (0.112 against 
+0.065 for LightGBM, 0.057 against 0.036 for the CNN). So the way to play
 better in self-play is a model that ranks cells better in general, which is
 where the CNN's larger window helps, rather than training on the model's own
 positions or reweighting them. DAgger helps the CNN somewhat, but only as much
