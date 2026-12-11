@@ -15,7 +15,7 @@ type: software
 authors:
   - given-names: Jacob C.
     family-names: Boughter
-version: v1.0
+version: v1.0.1
 doi: 10.5281/zenodo.25077141
 date-released: 2026-12-10
 license:
