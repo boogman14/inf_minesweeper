@@ -1,5 +1,7 @@
 # Learning to Guess in Infinite Minesweeper
 
+DOI [10.5281/zenodo.25077141](https://doi.org/10.5281/zenodo.25077141)
+
 Final project for a data science course. Minesweeper bots are usually
 hand-coded constraint solvers. This project asks a different question: when no
 safe move can be deduced, how well can a model that sees only a local window
@@ -839,8 +841,8 @@ not covered by either license.
 8. S. Ross, G. J. Gordon and J. A. Bagnell, "A Reduction of Imitation Learning
    and Structured Prediction to No-Regret Online Learning," *Proceedings of the
    14th International Conference on Artificial Intelligence and Statistics
-   (AISTATS)*, PMLR 15:627–635, 2011:
-   https://proceedings.mlr.press/v15/ross11a.html
+   (AISTATS)*, arXiv 1011.0686 [cs.LG], 2011:
+   https://arxiv.org/abs/1011.0686
    Introduces DAgger, the retraining-on-your-own-mistakes method used in
    "Retraining on the model's own games (DAgger)".
 

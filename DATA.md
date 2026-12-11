@@ -196,7 +196,7 @@ The datasets and models are released under
 You may share and adapt them for any purpose if you give credit, for example:
 
 > Jacob C. Boughter, *Learning to Guess in Infinite Minesweeper* (dataset and
-> models), v1.0, 2026. https://github.com/boogman14/inf_minesweeper
+> models), v1.0, 2026. https://doi.org/10.5281/zenodo.25077141
 
 The code is under Apache 2.0 (see `LICENSE`). The app screenshots in
 `data/screenshots/` are tracked in the repo, are not part of the release, and

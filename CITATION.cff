@@ -1,0 +1,72 @@
+cff-version: 1.2.0
+message: >-
+  If you use this code, the datasets or the trained models, please cite them
+  as below.
+title: Learning to Guess in Infinite Minesweeper
+abstract: >-
+  A simulator, exact probability oracle and dataset for Infinite Minesweeper,
+  an unbounded board split into 8×8 sectors. Every forced guess in 5,000
+  simulated games is logged with each candidate cell's 9×9 window, its exact
+  mine probability and its true label. Logistic regression, LightGBM and a
+  convolutional network learn to estimate the probability from the window
+  alone, and are tested under density, game-stage and policy shift, including
+  retraining on their own games (DAgger).
+type: software
+authors:
+  - given-names: Jacob C.
+    family-names: Boughter
+version: v1.0
+doi: 10.5281/zenodo.25077141
+date-released: 2026-12-10
+license:
+  - Apache-2.0
+  - CC-BY-4.0
+repository-code: https://github.com/boogman14/inf_minesweeper
+url: https://github.com/boogman14/inf_minesweeper/releases/tag/v1.0
+keywords:
+  - minesweeper
+  - probability estimation
+  - distribution shift
+  - DAgger
+  - convolutional neural network
+  - LightGBM
+  - dataset
+references:
+  - type: conference-paper
+    title: >-
+      A Reduction of Imitation Learning and Structured Prediction to
+      No-Regret Online Learning
+    authors:
+      - given-names: Stéphane
+        family-names: Ross
+      - given-names: Geoffrey J.
+        family-names: Gordon
+      - given-names: J. Andrew
+        family-names: Bagnell
+    collection-title: >-
+      Proceedings of the 14th International Conference on Artificial
+      Intelligence and Statistics (AISTATS)
+    collection-type: proceedings
+    volume: 15
+    start: 627
+    end: 635
+    year: 2011
+    publisher:
+      name: PMLR
+    url: https://proceedings.mlr.press/v15/ross11a.html
+  - type: book
+    title: Dive into Deep Learning
+    authors:
+      - given-names: Aston
+        family-names: Zhang
+      - given-names: Zachary C.
+        family-names: Lipton
+      - given-names: Mu
+        family-names: Li
+      - given-names: Alexander J.
+        family-names: Smola
+    publisher:
+      name: Cambridge University Press
+    year: 2023
+    doi: 10.1017/9781009389426
+    url: https://d2l.ai
