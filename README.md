@@ -1,16 +1,21 @@
 # Learning to Guess in Infinite Minesweeper
 
+Author: Jacob C. Boughter, EIT
+
+Last update: 23/12/2026
+
 DOI [10.5281/zenodo.25077141](https://doi.org/10.5281/zenodo.25077141)
 
-Final project for a data science course. Minesweeper bots are usually
-hand-coded constraint solvers. This project asks a different question: when no
-safe move can be deduced, how well can a model that sees only a local window
-of the board estimate the probability that a hidden cell is a mine?
+Final project for a course on math techniques in data science. Minesweeper 
+bots are usually hand-coded constraint solvers. This project asks a different 
+question: when no safe move can be deduced, how well can a model that sees 
+only a local window of the board estimate the probability that a hidden cell
+is a mine?
 
 The game modeled here is Infinite Minesweeper: an unbounded board, split into
 8×8 sectors. A sector is cleared when all of its mines are flagged correctly.
 
-The project models the game's endless mode. Revealing a mine locks that
+The project models the game's **endless mode**. Revealing a mine locks that
 mine's sector for good: nothing in it can be revealed or flagged again, its
 incorrect flags are marked, and what was already revealed stays visible as
 clues for neighboring sectors. Openings that spread from other sectors stop at
@@ -44,7 +49,9 @@ that a bad guess costs more than the points it forfeits.
 3. Yes: in 1,000 self-play games the CNN captures 91% of the oracle's score 
    lead over random guessing, LightGBM 76%, an 8-feature logistic regression 
    67%. Every model's regret in its own games is about 1.7× its test-set regret, 
-   and neither DAgger nor reweighting changes that ratio.
+   and neither DAgger nor reweighting changes that ratio. Training the CNN on 
+   the oracle's probabilities instead of the true labels halves its regret, on 
+   the test set and in self-play alike; the ratio holds, and the score change is within noise.
 
 ## Status
 
@@ -57,15 +64,19 @@ that a bad guess costs more than the points it forfeits.
 | `simulate.py` | Plays games and logs forced-guess positions as data | Done |
 | `loader.py` | Loads the dataset, splits by game, crops windows | Done |
 | `features.py` | Handcrafted features, one-hot windows, CNN channels, rotations and reflections | Done |
-| `models.py` | Baselines (constant, local ratio, logistic on one-hot & features), LightGBM, and a CNN | Done |
+| `models.py` | Baselines (constant, local ratio, logistic on one-hot & features), LightGBM, and a CNN; `loss` sets the training target  | Done |
+| `ranking.py` | Position ids, position-grouped batches, expected-regret loss, ranker grades | Done |
 | `metrics.py` | Log-loss, Brier, excess loss over the oracle, calibration, guess quality | Done |
 | `plotting.py` | Shared figure style and colors for notebooks and the report | Done |
 | `notebooks/01_exploration.ipynb` | Dataset exploration; saves figures to `results/figures/` | Done |
-| `notebooks/02_modeling.ipynb` | Baselines and models; density, game-stage and policy shift (DAgger, weighting); saves tables to `results/` | Done |
+| `notebooks/02_modeling.ipynb` | Baselines and models; density, game-stage and policy shift (DAgger, weighting); saves tables to `results/tables/` | Done |
 | `notebooks/03_figures.ipynb` | Figures for the presentation and report: model diagram, example boards, window size, calibration, self-play | Done |
+| `notebooks/04_ranking.ipynb` | Training on the oracle's probabilities and ranking objectives: pilot, 8-seed results, self-play gap | In progress |
 | `notebooks/InfMineSweeper.ipynb` | The final report: the three questions answered end to end, loading saved results by default | Done |
 | `scripts/findings.py` | Recomputes every number in "Findings so far" | Done |
 | `scripts/screenshot_density.py` | Computes and prints the density estimate | Done |
+| `scripts/pilot_ranking.py` | Small CPU comparison of training targets | Done |
+| `scripts/run_ranking.py` | Full-size retraining, test-set scores and self-play, with seed sweeps | Done |
 
 ## Setup
 
@@ -176,16 +187,27 @@ over the 8 orientations when it plays. From Python,
 notebook or from a script with an `if __name__ == "__main__":` guard, since
 the worker processes are started fresh and re-import the calling script.
 
+To retrain with another target and score the results on the test set and in
+self-play (models and games are saved, so reruns skip what exists):
+
+```bash
+python scripts/run_ranking.py --smoke         # quick check: tiny models
+python scripts/run_ranking.py --only cnn9_soft,cnn9_bce --seed 0,1,2
+```
+
+Results go to `results/tables/ranking.csv` and, averaged over seeds, 
+`results/tables/ranking_seeds.csv`.
+
 Load it:
 
 ```python
 from inf_minesweeper.loader import load, split_by_game, crop
 
-d = load("data/raw/guesses.npz")             # "../data/raw/..." from notebooks/
-                                             # unscored=True keeps rows without a q
-train, test = split_by_game(d["game"])       # whole games on each side
-X = crop(d["window"], 5)                     # 5x5 windows from the stored 9x9
-y, q = d["mine"], d["q"]                     # label and oracle probability
+d = load("data/raw/guesses.npz")              # "../data/raw/..." from notebooks/
+                                              # unscored=True keeps rows without a q
+train, test = split_by_game(d["game"])        # whole games on each side
+X = crop(d["window"], 5)                      # 5x5 windows from the stored 9x9
+y, q = d["mine"], d["q"]                      # label and oracle probability
 ```
 
 Print the summary of a saved dataset without replaying it, or compare
@@ -196,7 +218,7 @@ python scripts/summarize.py data/raw/guesses.npz
 python scripts/summarize.py data/raw/eval/*.npz --table
 ```
 
-Run the tests (34 tests, about 45 seconds):
+Run the tests (43 tests, about one minute):
 
 ```bash
 pytest
@@ -329,7 +351,7 @@ CNN's (symmetrized) is 0.060 against 0.034. Missed safe cells
 persist: a safe cell the guesser does not take stays on the frontier and is
 passed over again at the next forced guess. The safest cell is the same cell
 as at the previous forced guess in 13% of positions when the oracle plays
-(ties), 56% when LightGBM 5&times;5plays, and 62% when guessing at random. 
+(ties), 56% when LightGBM 5&times;5 plays, and 62% when guessing at random. 
 So per-guess regret in self-play counts one missed cell several times, and the 
 game score is the cleaner summary.
 
@@ -488,6 +510,52 @@ positions or reweighting them. DAgger helps the CNN somewhat, but only as much
 as it improves the model overall. The CNN passes over the safest cell less
 often than LightGBM (47% against 57% of positions) and has half its regret.
 
+### Training on the oracle's probabilities
+
+If the gap comes from ordinary ranking errors, the fix is a model that ranks
+better in general. The models above are all fitted to the true label `y`, a
+single 0/1 draw with probability `q`. Fitting the oracle's probability `q`
+itself aims at the same target, since the expected log-loss on `y` is lowest
+when predicting `q`, but every row then carries the full answer instead of
+one noisy sample of it.
+
+The CNN 9×9 was retrained that way (`loss="soft"`) with nothing else changed:
+the same fit, validation and test games, architecture and early stopping.
+Eight seeds of each target were trained, the original model counting as seed
+0 of `bce`, and every model played the same 1,000 self-play games (seeds
+300,000 to 300,999):
+
+| Target (8 seeds each) | Test-set regret | Self-play regret | Gap | Self-play ÷ test | Gap closed | ECE | Score |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| True label `y` (`bce`) | 0.032–0.037 | 0.055–0.062 | 0.024 | 1.66–1.73 | 71% | 0.005–0.019 | 319.7 |
+| Oracle probability `q` (`soft`) | 0.016–0.017 | 0.029–0.031 | 0.013 | 1.73–1.86 | 84% | 0.003–0.006 | 320.7 |
+
+Ranges are over the eight seeds; gap, gap closed and score are means.
+
+**Fitting `q` halves the CNN's regret**, on the test set and in its own
+games, and the two sets of seeds do not overlap on either measure. It also
+closes more of the log-loss gap to the oracle (84% against 71%) and is better
+calibrated. The gain is far larger than anything DAgger or reweighting
+achieved, which fits the CNN being limited by noisy labels as much as by the
+amount of data.
+
+**The ratio does not fall.** Self-play regret halves because test-set regret
+does: the ratio stays at about 1.7 to 1.8, if anything slightly higher than
+with `bce`. This is the same pattern as DAgger and reweighting, with a much
+larger step, and supports the conclusion above: the self-play gap scales with
+the model's ordinary error, and the way to shrink it is a better model.
+
+**The score difference is not detectable.** Paired with the original model
+game by game, the eight `soft` models score between 1.4 points lower and 1.4
+points higher, each with an interval of about ±3.3 points. The oracle itself
+leads the original CNN by under 2 points, so 1,000 games cannot separate
+models this close; regret measures the same improvement far more precisely.
+
+Two ranking objectives were also tried, in a smaller pilot only: a listwise
+term that scores the model's soft choice within each position, and
+LightGBM's lambdarank. Neither improved on `soft`. Details are in
+`notebooks/04_ranking.ipynb` and `results/ranking_pilot.md`.
+
 ### Density shift
 
 The models from "Model results" below, scored unchanged on 1,000 games
@@ -611,7 +679,7 @@ The current dataset comes from 5,000 games, seeds 0 to 4,999
 
 ## Model results
 
-LLightGBM, the CNN and the L1 logistic regression are trained on 3,500 games 
+LightGBM, the CNN and the L1 logistic regression are trained on 3,500 games 
 of the 5,000-game dataset, with 500 games for early stopping or choosing C; 
 the other baselines, which need neither, use all 4,000 training games. 
 Everything is tested on the 1,000 held-out games. "Excess" is the expected
@@ -631,7 +699,7 @@ $$ \text{Local Ratio} \equiv \Phi(c) = \frac{n - N_m}{N_h} $$
 
 where $c$ is the candidate cell, $n$ is the revealed number, $N_{m}$ is the 
 number of flags or exploded mines touching that cell, and $N_{h}$ is the number 
-of hidden cells touching it.For example, a 2 with one flag and three hidden cells 
+of hidden cells touching it. For example, a 2 with one flag and three hidden cells 
 around it says 1 ÷ 3 ≈ 0.33 for each of those cells.
 
 | Feature | What it measures | Why it can help |
@@ -800,11 +868,12 @@ Outside the scope of this project:
 
 ## License
 
-The code is released under the Apache License 2.0; see `LICENSE`. The
-datasets and trained models in the v1.0 release are under CC BY 4.0; see
-`DATA.md`. The app screenshots in `data/screenshots/` are from Infinite
-Minesweeper and are included only as data for the density estimate; they are
-not covered by either license.
+The [code](https://zenodo.org/records/25078477) is released under the Apache 
+License 2.0; see `LICENSE`. The
+[datasets and trained models](https://zenodo.org/records/25077142) in the 
+v1.0 release are under CC BY 4.0; see `DATA.md`. The app screenshots in 
+`data/screenshots/` are from Infinite Minesweeper and are included only as 
+data for the density estimate; they are not covered by either license.
 
 ## References
 

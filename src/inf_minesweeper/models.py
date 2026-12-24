@@ -1,7 +1,7 @@
 """models.py -- Probability models. 
 
-Each has fit(windows, y) and predict(windows), where windows is the (N, 9, 9) array from the dataset and predict returns P(mine).
-"""
+Each has fit(windows, y) and predict(windows), where windows is the 
+(N, 9, 9) array from the dataset and predict returns P(mine)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from inf_minesweeper.metrics import log_loss
 
 
 class Constant:
-    """Baseline: the same probability for every cell. With p=None it uses the mien rate of the training rows"""
+    """Baseline: the same probability for every cell. With p=None it uses 
+    the mien rate of the training rows"""
     
     def __init__(self, p: float | None = None) -> None:
         self.p = p
@@ -34,8 +35,9 @@ class Constant:
 
 
 class LocalRatio:
-    """Baseline with nothing to learn: read each touching number on its own as (mines it still needs) / 
-    (unknown cells around it), and average them. This is the usual back-of-the-envelope estimate a player makes."""
+    """Baseline with nothing to learn: read each touching number on its own as 
+    (mines it still needs) / (unknown cells around it), and average them. This 
+    is the usual back-of-the-envelope estimate a player makes."""
     
     def fit(self, windows, y):
         return self
@@ -122,6 +124,11 @@ def tree_features(windows: np.ndarray, k: int = 5) -> np.ndarray:
     del oh
     X[:, oh_cols(k):] = get_features(windows)
     return X
+
+
+def _group_sizes(sorted_group: np.ndarray) -> np.ndarray:
+    """Row counts of consectuve groups in an array sorted by group ID"""
+    return np.diff(np.flatnonzero(np.r_[True, sorted_group[1:] != sorted_group[:-1], True]))
     
     
 def oh_cols(k: int) -> int:
@@ -138,30 +145,71 @@ class GradientBoosted:
     can be pickled and used as a simulate.py policy via its predict method.
     """
 
-    def __init__(self, k: int = 5, patience: int = 100, **params: Any) -> None:
+    def __init__(self, k: int = 5, patience: int = 100, loss: str = "bce", **params: Any) -> None:
+        if loss not in ("bce", "soft", "rank"):
+            raise ValueError(f"unknown loss fcn: {loss!r}")
         self.k = k
         self.patience = patience
+        self.loss = loss
         self.params: dict[str, Any] = dict(
             n_estimators=3000, learning_rate=0.05, num_leaves=63,
             min_child_samples=100, subsample=0.8, subsample_freq=1,
             colsample_bytree=0.5, verbose=-1)
         self.params.update(params)
-        self.model: Any = None      # an lgb.LGBMClassifier once fitted
+        self.model: Any = None      # lgb.LGBM[Classifier, Regresssor, Ranker]
 
-    def fit(self, windows, y, val=None, sample_weight=None) -> "GradientBoosted":
+    def fit(self, windows, y, val=None, sample_weight=None, q=None, group=None) -> "GradientBoosted":
+        """loss "bce" fits y (the original models); "soft" fits the oracle
+        probability q with LightGBM's cross-entropy objective; "rank" fits
+        lambdarank on grades from q (ranking.relevance), with NDCG@1 for early
+        stopping, and needs `group` and val=(windows, y, q, group)."""
         try:
             import lightgbm as lgb
         except ImportError as e:
             raise ImportError(
                 "GradientBoosted needs LightGBM: pip install 'inf_minesweeper[models]'"
             ) from e
-        model = lgb.LGBMClassifier(**self.params)
         kw: dict[str, Any] = {}
+        if self.loss == "rank":
+            from inf_minesweeper.ranking import relevance
+            if q is None or group is None:
+                raise ValueError("loss='rank' needs q and group")
+            if val is None or len(val) < 4:
+                raise ValueError("loss='rank' needs val=(windows, y, q, group)")
+            model = lgb.LGBMRanker(objective="lambdarank", **self.params)
+            o = np.argsort(group, kind="stable")        # LighGBM needs contiguous groups
+            ov = np.argsort(val[3], kind="stable")
+            kw.update(
+                group=_group_sizes(np.asarray(group)[o]),
+                eval_X=tree_features(np.asarray(val[0])[ov], self.k),
+                eval_y=relevance(np.asarray(val[2])[ov], np.asarray(val[3])[ov]),
+                eval_group=[_group_sizes(np.asarray(val[3])[ov])],
+                eval_at=[1],
+                callbacks=[lgb.early_stopping(self.patience, verbose=False)])
+            group, q = np.asarray(group), np.asarray(q)
+            X, target = tree_features(windows[o], self.k), relevance(q[o], group[o])
+            if sample_weight is not None:
+                raise ValueError("loss='rank' does not take sample_weight")
+            model.fit(X, target, **kw)
+            self.model = model
+            return self
+        if self.loss == "soft":
+            if q is None:
+                raise ValueError("loss='soft' needs q")
+            model = lgb.LGBMRegressor(objective="cross_entropy", **self.params)
+            target = q
+            val_target = None if val is None else (val[2] if len(val) >= 3 else None)
+            if val is not None and val_target is None:
+                raise ValueError("loss='soft' needs val=(windows, y, q[, group])")
+        else:
+            model = lgb.LGBMClassifier(**self.params)
+            target = y
+            val_target = None if val is None else val[1]
         if val is not None:
             kw["eval_X"] = tree_features(val[0], self.k)
-            kw["eval_y"] = val[1]
+            kw["eval_y"] = val_target
             kw["callbacks"] = [lgb.early_stopping(self.patience, verbose=False)]
-        model.fit(tree_features(windows, self.k), y, sample_weight=sample_weight, **kw)
+        model.fit(tree_features(windows, self.k), target, sample_weight=sample_weight, **kw)
         self.model = model
         return self
 
@@ -171,8 +219,17 @@ class GradientBoosted:
         return int(self._fitted().best_iteration_ or self.params["n_estimators"])
 
     def predict(self, windows) -> np.ndarray:
-        proba = self._fitted().predict_proba(tree_features(windows, self.k))
-        return np.asarray(proba)[:, 1]
+        """P(mine), except for loss "rank": a ranker's scores carry no
+        probability, so it returns sigmoid(-score), which orders the cells
+        correctly (lower = safer) for guess_quality and simulate.py but is not
+        calibrated."""
+        X = tree_features(windows, self.k)
+        loss = getattr(self, "loss", "bce")      # models saved before this option
+        if loss == "rank":
+            return 1.0 / (1.0 + np.exp(np.asarray(self._fitted().predict(X))))
+        if loss == "soft":
+            return np.clip(np.asarray(self._fitted().predict(X)), 0.0, 1.0)
+        return np.asarray(self._fitted().predict_proba(X))[:, 1]
 
     def _fitted(self) -> Any:
         if self.model is None:
@@ -196,16 +253,32 @@ class ConvNeuralNet:
 
     The fitted object pickles to the CPU and can be used as a simulate.py
     policy; call .to("cuda") after loading to predict on the GPU.
+    
+    `loss` picks the training target (fit then needs `q`, and for "listwise"
+    also `group`):
+      "bce"       log-loss against the true label y (the original models)
+      "soft"      log-loss against the oracle's probability q: the same
+                  target in expectation, with far less label noise
+      "listwise"  "soft" plus rank_weight * expected_regret(tau), trained on
+                  batches of whole positions (see ranking.py)
+    `select` is what early stopping watches on the validation set: "loss"
+    (log-loss) or "regret" (needs val=(W, y, q, group)). The default is
+    "regret" for "listwise" and "loss" otherwise.
     """
 
     def __init__(self, layers: int = 4, width: int = 64, epochs: int = 30,
                  batch: int = 2048, lr: float = 2e-3, weight_decay: float = 1e-4,
                  patience: int = 3, augment: bool = True, device: str | None = None,
-                 seed: int = 0) -> None:
+                 seed: int = 0, loss: str = "bce", tau: float = 1.0,
+                 rank_weight: float = 10.0, select: str | None = None,) -> None:
         self.layers, self.width = layers, width
         self.epochs, self.batch, self.lr = epochs, batch, lr
         self.weight_decay, self.patience, self.augment = weight_decay, patience, augment
         self.seed = seed
+        if loss not in ("bce", "soft", "listwise"):
+            raise ValueError(f"unknown loss fcn: {loss!r}")
+        self.loss, self.tau, self.rank_weight = loss, tau, rank_weight
+        self.select = select or ("regret" if loss == "listwise" else "loss")
         self.symmetrize = False   # default for predict(); True averages 8 orientations
         self.device = device or _default_device()
         self.net: Any = None
@@ -217,7 +290,12 @@ class ConvNeuralNet:
         return 2 * self.layers + 1
 
     # ---------------------------------------------------------------- fitting
-    def fit(self, windows, y, val=None, sample_weight=None) -> "ConvNeuralNet":
+    def fit(self, windows, y, val=None, 
+            sample_weight=None, q=None, group=None) -> "ConvNeuralNet":
+        """`q` (oracle probabilities) is needed for loss "soft" and
+        "listwise", `group` (position ids, see ranking.position_ids) for
+        "listwise". `val` is (windows, y), or (windows, y, q, group) to also
+        report validation regret, which select="regret" requires."""
         try:
             import torch
         except ImportError as e:
@@ -225,6 +303,14 @@ class ConvNeuralNet:
                 "ConvNeuralNet needs PyTorch: pip install 'inf_minesweeper[models]'"
             ) from e
         import torch.nn.functional as F
+        from inf_minesweeper.ranking import GroupBatches, expected_regret
+        
+        if self.loss != "bce" and q is None:
+            raise ValueError(f"loss={self.loss!r} needs q")
+        if self.loss == "listwise" and group is None:
+            raise ValueError("loss='listwise' needs group")
+        if self.select == "regret" and (val is None or len(val) < 4):
+            raise ValueError("select='regret' needs val=(windows, y, q, group)")
 
         torch.manual_seed(self.seed)
         self.net = _build_net(self.layers, self.width).to(self.device)
@@ -233,21 +319,31 @@ class ConvNeuralNet:
         sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.3, patience=0)
 
         Xt = self._windows_tensor(windows)
-        yt = torch.as_tensor(np.asarray(y), dtype=torch.float32, device=self.device)
+        target = y if self.loss == "bce" else q
+        yt = torch.as_tensor(np.asarray(target), dtype=torch.float32, device=self.device)
+        qt = None if q is None else torch.as_tensor(np.asarray(q), dtype=torch.float32, device=self.device)
         wt = None
         if sample_weight is not None:   # validation stays unweighted
             wt = torch.as_tensor(np.asarray(sample_weight), dtype=torch.float32,
                                  device=self.device)
         gen = torch.Generator(device="cpu").manual_seed(self.seed)
+        batches = gt = None
+        if self.loss == "listwise":
+            group = np.asarray(group)
+            batches = GroupBatches(group, self.batch, seed=self.seed)
+            gt = torch.as_tensor(group, dtype=torch.long, device=self.device)
 
         best, best_state, waited = np.inf, None, 0
         self.history = []
         for epoch in range(1, self.epochs + 1):
             self.net.train()
-            order = torch.randperm(len(Xt), generator=gen).to(self.device)
-            total = 0.0
-            for i in range(0, len(Xt), self.batch):
-                idx = order[i:i + self.batch]
+            if batches is None:
+                order = torch.randperm(len(Xt), generator=gen).to(self.device)
+                index_batches = (order[i:i + self.batch] for i in range(0, len(Xt), self.batch))
+            else:
+                index_batches = (torch.as_tensor(b, device=self.device) for b in batches.epoch())
+            total = total_rank = 0.0
+            for idx in index_batches:
                 xb = Xt[idx]
                 if self.augment:
                     xb = _random_symmetry(xb, gen)
@@ -257,16 +353,29 @@ class ConvNeuralNet:
                 else:
                     per_row = F.binary_cross_entropy_with_logits(logits, yt[idx], reduction="none")
                     loss = (per_row * wt[idx]).sum() / wt[idx].sum()
+                if batches is not None:
+                    assert gt is not None and qt is not None
+                    _, local = torch.unique(gt[idx], return_inverse=True)
+                    rank = expected_regret(logits, qt[idx], local, self.tau)
+                    loss += self.rank_weight * rank
+                    total_rank += rank.item() * len(idx)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
                 total += loss.item() * len(idx)
             row = {"epoch": epoch, "train_loss": total / len(Xt)}
+            if batches is not None:
+                row["train_soft_regret"] = total_rank / len(Xt)
             if val is not None:
-                row["val_loss"] = log_loss(val[1], self.predict(val[0]))
-                sched.step(row["val_loss"])
-                if row["val_loss"] < best - 1e-5:
-                    best, waited, self.best_epoch = row["val_loss"], 0, epoch
+                pv = self.predict(val[0])
+                row["val_loss"] = log_loss(val[1], pv)
+                if len(val) >= 4:
+                    from inf_minesweeper.metrics import guess_quality
+                    row["val_regret"] = guess_quality(pv, val[2], val[3],np.zeros_like(val[3]))["regret"]
+                score = row["val_regret"] if self.select == "regret" else row["val_loss"]
+                sched.step(score)
+                if score < best - 1e-5:
+                    best, waited, self.best_epoch = score, 0, epoch
                     best_state = {k: v.detach().clone() for k, v in self.net.state_dict().items()}
                 else:
                     waited += 1
@@ -334,6 +443,8 @@ class ConvNeuralNet:
         import torch
         weights = state.pop("net")
         state.setdefault("symmetrize", False)   # models saved before this option
+        for key, default in (("loss", "bce"), ("tau", 1.0), ("rank_weight", 10.0), ("select", "loss")):
+            state.setdefault(key, default)      # models saved before ranking.py
         self.__dict__.update(state)
         self.net = None
         if weights is not None:

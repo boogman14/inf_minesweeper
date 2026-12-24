@@ -10,14 +10,16 @@ abstract: >-
   mine probability and its true label. Logistic regression, LightGBM and a
   convolutional network learn to estimate the probability from the window
   alone, and are tested under density, game-stage and policy shift, including
-  retraining on their own games (DAgger).
+  retraining on their own games (DAgger). Training on the oracle's
+  probabilities instead of the true labels halves the convolutional
+  network's regret.
 type: software
 authors:
   - given-names: Jacob C.
     family-names: Boughter
-version: v1.0.1
+version: v1.1
 doi: 10.5281/zenodo.25077141
-date-released: 2026-12-11
+date-released: 2026-12-23
 license: Apache-2.0
 repository-code: https://github.com/boogman14/inf_minesweeper
 url: https://github.com/boogman14/inf_minesweeper/releases/tag/v1.0
