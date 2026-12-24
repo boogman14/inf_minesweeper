@@ -187,7 +187,7 @@ class GradientBoosted:
                 eval_at=[1],
                 callbacks=[lgb.early_stopping(self.patience, verbose=False)])
             group, q = np.asarray(group), np.asarray(q)
-            X, target = tree_features(windows[o], self.k), relevance(q[0], group[o])
+            X, target = tree_features(windows[o], self.k), relevance(q[o], group[o])
             if sample_weight is not None:
                 raise ValueError("loss='rank' does not take sample_weight")
             model.fit(X, target, **kw)

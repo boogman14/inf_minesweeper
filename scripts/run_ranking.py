@@ -14,7 +14,7 @@ missing. Run from the repo root, after unzipping the v1.0 data and models:
     python scripts/run_ranking.py --only cnn9_soft      # one model
     python scripts/run_ranking.py --no-selfplay         # test set only
 
-Writes results/ranking.csv.
+Writes results/tables/ranking.csv and results/tables/ranking_seeds.csv.
 """
 
 from __future__ import annotations

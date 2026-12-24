@@ -25,8 +25,8 @@ ap.add_argument("--fit-games", type=int, default=600)
 ap.add_argument("--epochs", type=int, default=6)
 ap.add_argument("--layers", type=int, default=2)
 ap.add_argument("--width", type=int, default=32)
-ap.add_argument("--runs", default="bce,soft,listwise",
-                help="comma-separated, each loss[:key=value...], e.g. listwise:tau=0.3:rank_weight=1")
+ap.add_argument("--runs", nargs="+", default=["bce", "soft", "listwise"],
+                help="one or more runs, each loss[:key=value...], e.g. listwise:tau=0.3:rank_weight=1")
 ap.add_argument("--out", default="results/tables/pilot_ranking.json")
 args = ap.parse_args()
 torch.set_num_threads(2)
@@ -43,7 +43,7 @@ print(f"fit rows {fit.sum():,}, val rows {val.sum():,}, test rows {test.sum():,}
 
 base = Constant().fit(W[fit], y[fit]).predict(W[test])
 results = {}
-for run in args.runs.split(","):
+for run in [r for arg in args.runs for r in arg.split(",")]:
     loss, *opts = run.split(":")             # e.g. listwise:tau=0.3:rank_weight=1:seed=1
     kw: dict = dict(loss=loss)
     for o in opts:
